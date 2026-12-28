@@ -1,0 +1,22 @@
+# Scrape config for a ferrisight fleet. Each host runs `ferrisight --server`
+# (or --daemon) and exposes /metrics on port 61208.
+global:
+  scrape_interval: 15s
+  scrape_timeout: 10s
+
+scrape_configs:
+  - job_name: ferrisight
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - host-a.example.ts.net:61208
+          - host-b.example.ts.net:61208
+        labels:
+          fleet: home
+    # Label each series with the host it came from, so Grafana can break
+    # panels down per machine.
+    relabel_configs:
+      - source_labels: [__address__]
+        regex: "([^.:]+).*"
+        target_label: host
+        replacement: "$1"

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ferrisight daemon — launchd user agent (macOS).
+
+  Install (adjust the binary path if not using ~/.cargo/bin):
+    cp contrib/com.ferrisight.daemon.plist ~/Library/LaunchAgents/
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.ferrisight.daemon.plist
+
+  Remove:
+    launchctl bootout gui/$(id -u)/com.ferrisight.daemon
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.ferrisight.daemon</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/USERNAME/.cargo/bin/ferrisight</string>
+    <string>--daemon</string>
+    <string>--port</string>
+    <string>61208</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>/tmp/ferrisight-daemon.log</string>
+  <key>StandardErrorPath</key><string>/tmp/ferrisight-daemon.log</string>
+</dict>
+</plist>

@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-test-lint:
+    # Matrix over the supported desktop platforms so macOS support can't
+    # silently rot: both must build warning-free, pass tests, and be
+    # clippy-clean.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (stable)
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup component add clippy rustfmt
+          rustup default stable
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-
+
+      - name: Build
+        run: cargo build --all-targets --verbose
+
+      - name: Test
+        run: cargo test --all-targets --verbose
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+  web-chart-engine:
+    # The Rust tests can only assert that chart.js is served and referenced.
+    # These check the maths that decides whether an axis tells the truth —
+    # tick steps, byte scaling, and the gap threshold. No npm, no build step.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node tests/chart.test.js
+
+  windows:
+    # The unit tests, and the end-to-end checks in tests/smoke.rs on the built
+    # binary. The terminal UI is not covered: nobody has watched it on Windows.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain (stable)
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Build
+        run: cargo build --all-targets
+      - name: Test
+        # Single-threaded, so that a crash names the test that caused it.
+        run: cargo test --all-targets -- --test-threads=1
+
+  dependency-audit:
+    # Licenses, advisories, bans and sources. Runs on Linux only: the checks
+    # are about the dependency graph, not about the host, and deny.toml names
+    # the targets to evaluate.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses advisories bans sources

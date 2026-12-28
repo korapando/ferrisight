@@ -1,0 +1,29 @@
+# ferrisight daemon — systemd user service (Linux).
+#
+# Install:
+#   cp contrib/ferrisight.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now ferrisight
+#
+# On headless boxes, keep it running after logout:
+#   loginctl enable-linger $USER
+#
+# To also serve the fleet web dashboard from this machine, change ExecStart
+# to:  ferrisight --server --port 61208 --fleet host1:61208,host2:61208
+# (--server adds the web UI at /; --daemon is API-only.)
+
+[Unit]
+Description=ferrisight system monitor daemon
+After=network-online.target
+
+[Service]
+ExecStart=%h/.cargo/bin/ferrisight --daemon --port 61208
+Restart=on-failure
+RestartSec=5
+# Lazy collection keeps an unwatched daemon near 0% CPU; no special limits
+# needed, but cap it anyway so a pathological host can't be made worse.
+CPUQuota=50%
+MemoryMax=512M
+
+[Install]
+WantedBy=default.target

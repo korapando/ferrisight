@@ -1,0 +1,215 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH FERRISIGHT 1  "ferrisight 0.1.0" "Ferrisight Manual"
+.SH NAME
+ferrisight \- A cross\-platform system monitor written in Rust — a port of Glances
+.SH SYNOPSIS
+\fBferrisight\fR [\fB\-t\fR|\fB\-\-time\fR] [\fB\-d\fR|\fB\-\-debug\fR] [\fB\-\-config\fR] [\fB\-\-process\-filter\fR] [\fB\-\-process\-focus\fR] [\fB\-\-process\-sort\fR] [\fB\-\-folders\fR] [\fB\-\-amps\fR] [\fB\-\-theme\fR] [\fB\-\-stdout\fR] [\fB\-\-stdout\-json\fR] [\fB\-\-compact\fR] [\fB\-\-watch\fR] [\fB\-\-brief\fR] [\fB\-\-check\fR] [\fB\-\-stdout\-csv\fR] [\fB\-\-server\fR] [\fB\-\-port\fR] [\fB\-\-gpu\fR] [\fB\-\-gpu\-verbose\fR] [\fB\-\-nvtop\fR] [\fB\-\-alert\-webhook\fR] [\fB\-\-alert\-webhook\-level\fR] [\fB\-\-redact\fR] [\fB\-\-bind\fR] [\fB\-\-token\fR] [\fB\-\-disable\-plugin\fR] [\fB\-\-enable\-plugin\fR] [\fB\-\-disable\-webui\fR] [\fB\-c\fR|\fB\-\-client\fR] [\fB\-\-fleet\fR] [\fB\-\-replay\fR] [\fB\-\-export\fR] [\fB\-\-export\-csv\-file\fR] [\fB\-\-export\-statsd\-host\fR] [\fB\-\-export\-statsd\-port\fR] [\fB\-\-export\-influxdb\-url\fR] [\fB\-\-export\-influxdb\-token\fR] [\fB\-\-daemon\fR] [\fB\-\-lean\fR] [\fB\-\-light\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] 
+.SH DESCRIPTION
+A cross\-platform system monitor written in Rust — a port of Glances
+.SH OPTIONS
+.TP
+\fB\-t\fR, \fB\-\-time\fR \fI<SECONDS>\fR
+Refresh interval, in seconds.
+
+When omitted, the value comes from the config file or the builtin default (3s).
+.TP
+\fB\-d\fR, \fB\-\-debug\fR
+Enable debug/trace logging
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Path to a TOML config file. When omitted the default path `~/.config/ferrisight/ferrisight.toml` is used if it exists
+.TP
+\fB\-\-process\-filter\fR \fI<REGEX>\fR
+Regex filter for process names (only matching processes are shown)
+.TP
+\fB\-\-process\-focus\fR \fI<REGEX>\fR
+Regex for process focus highlighting (matches are shown in cyan bold; non\-matches are dimmed but still visible). Unlike `\-\-process\-filter`, which hides non\-matching processes, focus only restyles them
+.TP
+\fB\-\-process\-sort\fR \fI<cpu|memory>\fR
+Sort key for the process list: `cpu` or `memory` (default: cpu)
+.TP
+\fB\-\-folders\fR \fI<PATHS>\fR
+Comma\-separated list of folder paths to monitor sizes for (e.g. `/var/log,/tmp`). Populates the `folders` plugin
+.TP
+\fB\-\-amps\fR \fI<PATTERNS>\fR
+Comma\-separated list of process\-name patterns to aggregate as AMPS (e.g. `nginx,docker`). Populates the `amps` plugin
+.TP
+\fB\-\-theme\fR \fI<NAME>\fR
+Override the color theme. Accepts a built\-in preset name: `glances`, `nord`, `dracula`, `gruvbox`, `solarized`, `tokyo\-night`, `catppuccin`, `light`, or `high\-contrast`. When omitted, the config `[theme]` section (or the built\-in glances scheme) is used; config colors also accept `#RRGGBB` hex. CLI wins over config; an unknown name is ignored. The `C` key cycles presets at runtime
+.TP
+\fB\-\-stdout\fR [\fI<FIELDS>\fR]
+Comma\-separated list of stats fields to display on stdout (e.g. `cpu,mem,load`)
+.TP
+\fB\-\-stdout\-json\fR
+Output all stats as a single JSON document on stdout and exit. Combine with `\-\-stdout <FIELDS>` to select specific plugins (e.g. `\-\-stdout\-json \-\-stdout cpu,mem`) and `\-\-compact` for single\-line output
+.TP
+\fB\-\-compact\fR
+Emit single\-line (compact) JSON instead of pretty\-printed, for programmatic consumers. Applies to `\-\-stdout\-json`
+.TP
+\fB\-\-watch\fR
+With `\-\-stdout\-json`: stream one snapshot per refresh interval as NDJSON (one compact JSON document per line) until interrupted, instead of exiting after a single snapshot. The natural primitive for agents and pipelines (`ferrisight \-\-stdout\-json \-\-watch | jq …`). The interval follows `\-\-time` / the config `refresh_interval`
+.TP
+\fB\-\-brief\fR
+One\-line plain\-text health summary and exit — made for tmux status bars and shell prompts:
+
+set \-g status\-right \*(Aq#(ferrisight \-\-brief)\*(Aq
+
+Example output: `cpu 12% mem 48% load 1.2 net ↓2.3MB ↑450KB ● healthy`. Uses a minimal plugin set and a single fast sample (~0.3s).
+.TP
+\fB\-\-check\fR
+Health check: print the verdict line and exit with a monitoring\- friendly code — 0 healthy/busy, 1 strained (warning), 2 critical. Drop\-in for Nagios/Icinga\-style checks and shell scripting (`ferrisight \-\-check || page\-me`)
+.TP
+\fB\-\-stdout\-csv\fR
+Output stats as CSV on stdout
+.TP
+\fB\-\-server\fR
+Run in server mode: the REST API, the web console and `/metrics`
+.TP
+\fB\-\-port\fR \fI<PORT>\fR
+TCP port for the REST API server.
+
+When omitted, the value comes from the config file or the builtin default (61208).
+.TP
+\fB\-\-gpu\fR [\fI<SECONDS>\fR]
+Show just the GPUs, one line each, and exit — the question `gpustat` answers.
+
+Pass an interval in seconds to keep printing instead: `\-\-gpu 0.5` behaves like `gpustat \-FP \-i 0.5`. Fractional values are allowed here (unlike `\-\-time`, which is whole seconds) because half a second is a reasonable cadence when a card is the only thing you are watching. Colour appears only on a terminal, so piping gives clean text.
+.TP
+\fB\-\-gpu\-verbose\fR
+Show more per card in `\-\-gpu`: clock speeds, and one row per process with its PID, full command and SM share instead of names inline.
+
+The default is two lines whose height never changes, which is what you want from something left running in a corner. This is for when you are actually investigating: it grows with the number of processes, and trims itself to the terminal width — dropping the clocks first, then shortening the device name — rather than wrapping.
+.TP
+\fB\-\-nvtop\fR
+Launch straight into the full\-screen GPU view (an nvtop\-shaped dashboard: per\-device history charts and the processes holding VRAM).
+
+The same view is reachable from the normal TUI with `N`, this just starts there.
+.TP
+\fB\-\-alert\-webhook\fR \fI<URL>\fR
+POST a JSON document to this URL when an alert episode opens or closes.
+
+The payload carries `text` (what Slack renders), `content` (what Discord renders) and structured fields (metric, severity, peak, culprit, hostname, duration), so a Slack or Discord incoming\-webhook URL works directly and anything else can parse it. Delivery runs off the collection thread with a timeout: an endpoint that hangs never slows collection down. With `\-\-redact`, what is sent is redacted too.
+.TP
+\fB\-\-alert\-webhook\-level\fR \fI<LEVEL>\fR [default: warning]
+Least severity worth delivering to `\-\-alert\-webhook`: `warning` (default) or `critical`
+.TP
+\fB\-\-redact\fR
+Redact identifying and secret values from every snapshot.
+
+Replaces the hostname, public IP, wifi SSID, login names, home directory paths, disk serial numbers and cloud instance identifiers, and masks secret\-looking command\-line arguments (`\-\-token`, `\-\-password`, `KEY=…`, credentials inside a URL). Applied where the snapshot is produced, so the TUI, web console, REST API, `/metrics`, the exporters and a `\-\-stdout\-json` dump all see the same redacted document.
+
+For screenshots, bug reports and recordings you intend to share — and for a server on a network where argv secrets matter more than hostnames.
+.TP
+\fB\-\-bind\fR \fI<ADDR>\fR
+Address to bind the server to. Defaults to `0.0.0.0` (every interface), which is what makes a monitor reachable from another machine — set `127.0.0.1` to keep it on the loopback, or a specific interface address to keep it on one network (a tailnet, say)
+.TP
+\fB\-\-token\fR \fI<TOKEN>\fR
+Require this token on every API and web\-UI request.
+
+Server mode exposes a detailed picture of the machine — every process\*(Aqs full command line, listening ports with owning PIDs, open connections, container names, the public IP — to anyone who can reach the port, and it has no authentication otherwise. Accepted as `Authorization: Bearer <TOKEN>`, or as `?token=<TOKEN>` so a browser and `curl` can use it directly. Also read from `FERRISIGHT_TOKEN`, so the secret need not appear in the process list.
+.TP
+\fB\-\-disable\-plugin\fR \fI<NAME>\fR
+Disable a plugin by name (may be repeated)
+.TP
+\fB\-\-enable\-plugin\fR \fI<NAME>\fR
+Enable only the given plugin (may be repeated; overrides defaults)
+.TP
+\fB\-\-disable\-webui\fR
+Disable the web console in server mode. The REST API, `/metrics` and, with `\-\-fleet`, the fleet page are still served
+.TP
+\fB\-c\fR, \fB\-\-client\fR \fI<HOST:PORT>\fR
+Run the TUI as a client of a remote ferrisight server: snapshots are fetched from `http://HOST:PORT/api/4/all` every refresh interval, and the full dashboard (graphs, alerts, flight recorder, detail pane) renders the remote machine. Process actions (kill/renice) are disabled. Start the remote side with `ferrisight \-\-server` or `\-\-daemon`
+.TP
+\fB\-\-fleet\fR \fI<HOST:PORT,…>\fR
+Fleet view: monitor several ferrisight servers as a grid of host cards (verdict, CPU/MEM bars, load, alerts, anomaly badge).
+
+Comma\-separated HOST:PORT list; each side runs `\-\-server` or `\-\-daemon`. Arrows select a card, Enter opens that host\*(Aqs FULL dashboard (graphs, alerts, flight recorder — everything the single \-\-client mode has), Esc returns to the grid.
+
+Combined with `\-\-server` (or `\-\-daemon`) this instead serves the fleet over HTTP: `GET /fleet` is a live web dashboard of every host and `GET /api/4/fleet` the machine\-readable summary — one tailnet\-wide URL for the whole fleet.
+.TP
+\fB\-\-replay\fR \fI<FILE>\fR
+Replay a black\-box dump through the full TUI.
+
+Takes an NDJSON file written by the `W` key (or any file of one snapshot per line) and opens the dashboard pinned to its newest moment; ←/→ scrub through the recording, `B` graphs the recorded series. No live collection happens — this is offline incident analysis: replay a dump from another machine, or from last night.
+.TP
+\fB\-\-export\fR \fI<csv|statsd|influxdb>\fR
+Export stats to one or more backends on each collection tick.
+
+Comma\-separated list of: `csv`, `statsd`, `influxdb`. Each backend reads its own `\-\-export\-<backend>\-*` flags for configuration.
+.TP
+\fB\-\-export\-csv\-file\fR \fI<PATH>\fR
+CSV export target file. Required when `\-\-export csv` is selected
+.TP
+\fB\-\-export\-statsd\-host\fR \fI<HOST>\fR
+StatsD server hostname. Required when `\-\-export statsd` is selected
+.TP
+\fB\-\-export\-statsd\-port\fR \fI<PORT>\fR
+StatsD server UDP port (default: 8125)
+.TP
+\fB\-\-export\-influxdb\-url\fR \fI<URL>\fR
+InfluxDB v2 write URL (e.g. `http://localhost:8086`). When omitted, the influxdb exporter writes line protocol to stdout
+.TP
+\fB\-\-export\-influxdb\-token\fR \fI<TOKEN>\fR
+InfluxDB v2 API token (sent as `Authorization: Token …`). Optional
+.TP
+\fB\-\-daemon\fR
+Start in lightweight daemon mode (server\-only, no TUI).
+
+Only the REST API server + collector loop are started — no crossterm setup, no terminal initialization, no TUI rendering. The default refresh interval is raised to 5s (override with `\-\-time`). Can be combined with `\-\-export` for background metrics collection.
+.TP
+\fB\-\-lean\fR
+Collect only what a classic system monitor shows, skipping the extras.
+
+Registers cpu, percpu, mem, memswap, load, network, diskio, fs, sensors, system, uptime, quicklook and processcount — the set htop and bottom cover. Left out: GPU (NVML alone costs ~20MB of RSS), containers, SMART, OOM forensics, ports↔process, connections, PSI, IRQ, cloud, wifi, usb, battery, raid, folders, amps and ip. Roughly halves both CPU and memory; `\-\-light` goes further still.
+.TP
+\fB\-\-light\fR
+Reduce the plugin set to cpu+mem+load only (for embedded/low\-power use).
+
+When set, only the `cpu`, `mem`, and `load` plugins are registered, minimizing per\-tick work. Can be combined with `\-\-daemon` for the lightest possible background monitor.
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.SH VERSION
+v0.1.0
+.SH FILES
+.TP
+.I ~/.config/ferrisight/ferrisight.toml
+Optional configuration. Every key is optional and falls back to a built-in
+default; a malformed file is reported and ignored rather than fatal. An
+annotated example ships as
+.I contrib/ferrisight.toml
+in the source tree. Override the path with
+.B --config\&.
+.TP
+.I ~/.local/share/ferrisight/
+Persisted state: recorded history rings, learned baselines, and black-box
+dumps written with the
+.B W
+key.
+.TP
+.I ~/.config/ferrisight/session.json
+TUI layout and view state, written on a clean exit.
+.SH ENVIRONMENT
+.TP
+.B FERRISIGHT_TOKEN
+Token required on every API and web-UI request, equivalent to
+.B --token\&.
+Preferred over the flag, because a secret passed as an argument appears in the
+process list that this program's own API publishes.
+.SH EXIT STATUS
+.B --check
+exits 0 when healthy, 1 when strained and 2 when critical, for use from a
+monitoring script. Every other mode exits 0 unless it failed to start.
+.SH SEE ALSO
+.BR top (1),
+.BR htop (1),
+.BR glances (1)
+.PP
+Full documentation, including the JSON snapshot contract and the REST API
+surface, at
+.UR https://github.com/korapando/ferrisight
+.UE .

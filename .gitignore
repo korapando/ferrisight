@@ -1,0 +1,9 @@
+/target
+
+# Git worktrees, if you keep them inside the repo.
+.worktrees/
+
+# Python bytecode from the contrib/ tooling (importing tui-shot.py to reuse its
+# terminal interpreter leaves this behind).
+__pycache__/
+*.pyc

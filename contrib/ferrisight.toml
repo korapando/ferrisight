@@ -1,0 +1,98 @@
+# ferrisight configuration — every option, with its default.
+#
+# Copy this to `~/.config/ferrisight/ferrisight.toml` and delete what you
+# don't want to change. Nothing here is required: the file is optional, every
+# section is optional, and every key falls back to the default shown. An
+# unreadable or malformed file is reported and then ignored rather than being
+# fatal — a monitor that won't start because of a typo in a config file is a
+# worse monitor.
+#
+# Precedence: CLI flags beat this file, and this file beats the built-in
+# defaults. So `--time 1` wins over `refresh_interval` below.
+#
+# Point somewhere else with `--config /path/to/file.toml`.
+
+[general]
+# Seconds between collections. Lower is more responsive and costs more CPU;
+# `_timings` in any snapshot shows what a tick actually costs on your box.
+# The TUI can change this at runtime with `[` and `]`.
+refresh_interval = 3
+
+[processes]
+# How many processes to keep in the top lists. Unset by default, so each mode
+# picks something sensible: 20 for one-shot output, deeper for the scrollable
+# TUI list, 150 in server mode so the web console can sort client-side.
+# max_processes = 20
+
+# Which column the list is ordered by before it is trimmed: "cpu", "memory"
+# or "io". The TUI's c/m/i keys reorder what is left after the trim.
+sort_by = "cpu"
+
+# Only show processes whose name matches this regex. Applies to the top lists
+# only — the process tree and the TASKS counts still cover everything, so the
+# totals stay honest.
+# filter = "python|node"
+
+[folders]
+# Directories whose recursive size to track. Each one is a full walk, so
+# prefer specific paths over a home directory: pointing this at something huge
+# is the one config choice that can make collection slow.
+paths = []
+# paths = ["/var/log", "/tmp", "/var/lib/docker"]
+
+[amps]
+# Application monitors: process-name patterns whose count, CPU% and memory are
+# aggregated into one row each. Case-insensitive substring match, not a regex.
+patterns = []
+# patterns = ["postgres", "nginx", "python"]
+
+[ports]
+# Include unconnected UDP sockets as well as TCP listeners. TCP-only by default.
+# This changes collection, so restart ferrisight after changing it.
+include_udp = false
+
+# Use legacy plain port-number ordering. By default the TUI prioritizes likely
+# app/development servers and conditional named services, then sinks static
+# system infrastructure below uncategorized listeners.
+show_system = false
+
+# Hide static infrastructure listeners such as SSH, DNS, and IPP from the
+# panel. Hidden listeners remain acknowledged by the `… +N more` footer.
+hide_infra = false
+
+# Maximum rows below the PORTS title (minimum 1). Unset uses the built-in cap
+# (10); a clipped list always reserves the final row for its `… +N more`
+# footer. Values below 1 are treated as 1.
+# max_rows = 10
+
+[server]
+# Port for `--server` / `--daemon`.
+port = 61208
+
+# Start the server on launch without passing `--server`.
+enabled = false
+
+# Server mode exposes every process's full command line, listening ports with
+# owning PIDs, open connections and the host's public IP to anyone who can
+# reach the port. There is no config key for the token on purpose — put it in
+# the environment instead, so it does not sit in a file or in the process list
+# this very API publishes:
+#
+#     FERRISIGHT_TOKEN=$(openssl rand -hex 24) ferrisight --server
+#
+# See "Exposing the server safely" in the README.
+
+[theme]
+# Colors for the four severity levels and the panel separators. Any lowercase
+# terminal color name: green, blue, yellow, magenta, red, cyan, white, black,
+# dark_gray, light_red, … An unrecognized name falls back to the default for
+# that role rather than failing.
+#
+# For a whole coordinated palette instead of individual roles, use the
+# `--theme` flag or the TUI's `C` key: glances (default), nord, dracula,
+# gruvbox, solarized, tokyo-night, catppuccin, light, high-contrast.
+ok = "green"
+careful = "blue"
+warning = "magenta"
+critical = "red"
+separator = "dark_gray"

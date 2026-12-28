@@ -1,0 +1,80 @@
+# cargo-deny configuration.
+#
+# Four questions about the dependency tree, answered in CI on every push:
+#
+#   licenses    — may we ship what we depend on, given our own license?
+#   advisories  — does anything we depend on have a known vulnerability?
+#   bans        — are we pulling in something we decided against, or five
+#                 versions of the same crate?
+#   sources     — is every crate coming from where we think it is?
+#
+# The reason to run it in CI rather than once by hand: a transitive dependency
+# can add a copyleft license or acquire a CVE in a patch bump, and a monitoring
+# tool that people run as root across a fleet is not where you want to discover
+# that late.
+
+[graph]
+# The platforms we actually ship. The tree differs per target, and checking
+# ones we don't support is noise until we support them.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+]
+
+[licenses]
+# Every license among the dependencies today — all permissive, and all
+# compatible with ferrisight's own LGPL-3.0-only. The list is explicit rather
+# than "anything OSI-approved" so that adding to it is a decision somebody
+# makes on purpose.
+exceptions = [{ allow = ["LGPL-3.0-only"], crate = "ferrisight" }]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "Unlicense",
+    "BSL-1.0",
+    "CC0-1.0",
+    # Unicode data tables (unicode-ident, icu4x) — the license Unicode moved
+    # to in 2024.
+    "Unicode-3.0",
+    # webpki-roots, via ureq. This one covers *data* rather than code — the
+    # Mozilla CA root bundle — under the Community Data License Agreement.
+    # Permissive, and worth knowing we ship a trust store at all: it is what
+    # lets an alert webhook reach an https endpoint.
+    "CDLA-Permissive-2.0",
+]
+unused-allowed-license = "allow"
+confidence-threshold = 0.9
+
+[advisories]
+yanked = "deny"
+ignore = [
+    # `paste` is unmaintained (archived by its author). That is not a
+    # vulnerability, and there is no upgrade available to us: it arrives
+    # through ratatui, which is actively maintained. The drop-in replacement
+    # (`pastey`) is ratatui's call to make, so revisit when ratatui moves.
+    { id = "RUSTSEC-2024-0436", reason = "unmaintained proc-macro helper via ratatui; no vulnerability and no upgrade path on our side" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained; no vulnerability. Moving to jiff or time is a change of its own" },
+]
+
+[bans]
+# Several versions of one crate usually means something upstream is stale.
+# Worth seeing; not worth failing a build over.
+multiple-versions = "warn"
+wildcards = "deny"
+# Nothing banned outright yet. If we ever want to keep a specific crate out —
+# a second TLS stack, a duplicate async runtime — it goes here, so the reason
+# lives next to the rule.
+deny = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

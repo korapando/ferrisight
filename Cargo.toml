@@ -1,0 +1,145 @@
+[package]
+name = "ferrisight"
+version = "0.1.0"
+edition = "2024"
+# Verified floor, not a guess: 1.95 builds from a pristine checkout in a bare
+# `rust:1.95` image, 1.93 does not. Declaring it means cargo says "ferrisight
+# requires rustc 1.95" instead of blaming a transitive dependency.
+rust-version = "1.95"
+authors = ["Alex Andonian", "Kora"]
+license = "LGPL-3.0-only"
+description = "A cross-platform system monitor written in Rust — a port of Glances"
+repository = "https://github.com/korapando/ferrisight"
+keywords = ["monitoring", "system", "tui", "cli", "glances"]
+categories = ["command-line-utilities", "visualization"]
+
+[dependencies]
+# System information (psutil equivalent)
+sysinfo = "0.39"
+# Terminal UI (curses equivalent)
+ratatui = "0.29"
+crossterm = "0.28"
+# CLI argument parsing (argparse equivalent)
+clap = { version = "4.5", features = ["derive", "env"] }
+# Async runtime
+tokio = { version = "1", features = ["full"] }
+# Serialization (JSON/CSV output)
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# REST API server (Bottle equivalent)
+axum = "0.8"
+# Static file serving for the embedded web UI (ServeDir).
+tower-http = { version = "0.6", features = ["fs"] }
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# Error handling
+anyhow = "1"
+# Time
+chrono = { version = "0.4", features = ["serde"] }
+# Number formatting
+numfmt = "1"
+# Regex for filtering
+regex = "1"
+# Config file (TOML)
+toml = "0.8"
+# Docker API client (containers plugin)
+bollard = "0.17"
+# Stream utilities for bollard's async stats stream
+futures-util = "0.3"
+# NVIDIA GPU monitoring (NVML binding, same as pynvml)
+nvml-wrapper = "0.10"
+# Lightweight synchronous HTTP client for the public-IP lookup (glances `ip`
+# plugin fetches the public address from http://icanhazip.com). Blocking,
+# no async runtime required — the IP plugin's `update` is synchronous.
+ureq = "2"
+# libc: used for getpriority/setpriority (nice adjustment) and the PRIO_PROCESS
+# constant. nix 0.29 dropped its setpriority wrapper, so we call libc directly.
+libc = "0.2"
+# Filesystem notification for config hot-reload: watches
+# `~/.config/ferrisight/ferrisight.toml` and reloads settings live (refresh
+# interval, theme, process filter) without a restart.
+notify = "6"
+# Display-width-aware truncation/padding (CJK & emoji are 2 cells wide);
+# pinned =0.2.0 to match ratatui 0.29's exact-version requirement.
+unicode-width = "=0.2.0"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+
+[dev-dependencies]
+# For one-shot router integration tests in `api::handlers`.
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+http = "1"
+clap_mangen = "0.3.0"
+
+[target.'cfg(unix)'.dependencies]
+# Unix signal/process-control primitives: SIGTERM for process kill (`k`),
+# getpriority/setpriority for nice adjustment (`+`/`-`). Matches glances'
+# process-interaction hotkeys.
+nix = { version = "0.29", features = ["signal", "process"] }
+
+# Windows only: `TerminateProcess` for the TUI's kill action, since there are no
+# signals to send another process there, and `GetSystemTimes` for the CPU modes.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.60", features = [
+    "Win32_Foundation",
+    "Win32_System_Threading",
+] }
+
+[lints.clippy]
+# Lints chosen by measuring, not by taste. Three plausible-sounding ones were
+# tried and dropped: `str_to_string` (514 findings, `.to_string()` vs
+# `.to_owned()` on a &str — no behavioural difference), `map_unwrap_or` (154,
+# often less readable than what it replaces) and `doc_markdown` (122, cosmetic
+# backticking). A lint that fires 500 times teaches people to ignore lints.
+#
+# What is left either catches bugs or is mechanical enough to fix once and
+# never think about again.
+
+# `match_same_arms` was tried and dropped: of 19 findings, one was a real
+# simplification (seconds and minutes sharing a scale, since fixed) and the
+# rest were arms deliberately written out to document a known value next to a
+# catch-all — `Some('U') => "up"` beside `Some(_) => "up"` says which code is
+# specified and which is defensive. Merging those would lose the point.
+
+# Real-bug candidates.
+float_cmp = "warn"          # `==` on floats: usually a rounding bug waiting
+redundant_clone = "warn"    # a clone the compiler can prove is unnecessary
+implicit_clone = "warn"
+needless_collect = "warn"
+
+# Mechanical modernisation.
+uninlined_format_args = "warn"
+manual_let_else = "warn"
+semicolon_if_nothing_returned = "warn"
+inefficient_to_string = "warn"
+explicit_iter_loop = "warn"
+
+# Ratchets. Each of these reports zero findings today — measured, not assumed —
+# so they cost nothing now and fail the build the first time someone
+# introduces the bug. That is the cheapest kind of lint to own: no backlog to
+# work through, no noise to learn to ignore.
+#
+# `await_holding_lock` is the one that earns its place here. This crate pairs
+# `std::sync::Mutex` with axum handlers, which is exactly the combination where
+# holding a guard across an `.await` parks the executor thread with the lock
+# still held. It is invisible in review and it is currently clean.
+await_holding_lock = "warn"
+await_holding_refcell_ref = "warn"
+mutex_atomic = "warn"          # a Mutex<bool> where an atomic would do
+rc_buffer = "warn"
+mem_forget = "warn"
+path_buf_push_overwrite = "warn"
+case_sensitive_file_extension_comparisons = "warn"
+panic_in_result_fn = "warn"    # a function that returns Result should return it
+unnecessary_wraps = "warn"
+
+# Debug leftovers. Shipping any of these is always an accident.
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"

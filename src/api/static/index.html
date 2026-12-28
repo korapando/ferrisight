@@ -1,0 +1,1318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ferrisight</title>
+<script src="/chart.js"></script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23e2673c' stroke-width='4'/%3E%3C/svg%3E">
+<style>
+/* ═══ ferrisight console — single-machine instrument panel ════════════
+   Graphite panels on an engraved grid, registration ticks, segmented VU
+   meters, phosphor lamps, ember accent. Monospace throughout; hierarchy
+   from weight, tracking and scale rather than typeface mixing.
+   ═══════════════════════════════════════════════════════════════════ */
+:root {
+  --void:      #08090b;
+  --panel:     #0f1113;
+  --panel-hi:  #14181b;
+  --rule:      #1e2429;
+  --rule-lit:  #2b343a;
+  --ink:       #dfe4e7;
+  --ink-dim:   #7a868e;
+  --ink-faint: #49535a;
+  --ember:     #e2673c;
+  --ok:        #79b48b;
+  --warn:      #d9a441;
+  --crit:      #d1553f;
+  --cool:      #63a0c4;
+  --violet:    #9b8bc4;
+  --mono: "JetBrains Mono","IBM Plex Mono","Berkeley Mono","SF Mono",
+          "Cascadia Code","Fira Code",ui-monospace,monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: var(--void);
+  color: var(--ink);
+  font: 400 13px/1.5 var(--mono);
+  font-variant-numeric: tabular-nums;
+  min-height: 100vh;
+  padding: 1.5rem clamp(.8rem, 3vw, 2.4rem) 3rem;
+  position: relative;
+  overflow-x: hidden;
+}
+body::before {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background:
+    repeating-linear-gradient(0deg, rgba(255,255,255,.014) 0 1px, transparent 1px 64px),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.014) 0 1px, transparent 1px 64px),
+    radial-gradient(130% 70% at 20% 0%, rgba(226,103,60,.055), transparent 60%);
+}
+body::after {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 1; opacity: .03;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.shell { position: relative; z-index: 2; max-width: 1900px; margin: 0 auto; }
+
+/* ── masthead ─────────────────────────────────────────────────── */
+.masthead {
+  display: flex; align-items: flex-end; gap: 1.2rem 2rem; flex-wrap: wrap;
+  padding-bottom: .9rem; border-bottom: 1px solid var(--rule); position: relative;
+  animation: rise .7s cubic-bezier(.2,.8,.2,1) both;
+}
+.masthead::after {
+  content: ""; position: absolute; left: 0; bottom: -1px; height: 1px; width: 22%;
+  background: linear-gradient(90deg, transparent, var(--ember), transparent); opacity: 0;
+}
+.masthead.sweep::after { animation: sweep 1.1s cubic-bezier(.4,0,.2,1); }
+@keyframes sweep {
+  0% { opacity: 0; transform: translateX(-30%); }
+  22% { opacity: .9; }
+  100% { opacity: 0; transform: translateX(460%); }
+}
+.identity .host {
+  font-size: clamp(1.4rem, 3vw, 2.05rem); font-weight: 700;
+  letter-spacing: -.02em; line-height: 1;
+}
+.identity .sub {
+  margin-top: .45rem; font-size: 10px; letter-spacing: .2em;
+  text-transform: uppercase; color: var(--ink-faint);
+}
+.identity .sub b { color: var(--ink-dim); font-weight: 500; }
+.verdict-badge {
+  display: flex; align-items: center; gap: .55rem;
+  padding: .4rem .78rem; border: 1px solid var(--rule-lit);
+  background: var(--panel); align-self: center;
+}
+.verdict-badge .word {
+  font-size: 11.5px; font-weight: 600; letter-spacing: .12em;
+  text-transform: uppercase; color: var(--accent, var(--ok));
+}
+.lamp {
+  width: 7px; height: 7px; border-radius: 50%; flex: none;
+  background: var(--accent, var(--ok));
+  box-shadow: 0 0 9px var(--accent, var(--ok)), 0 0 2px var(--accent, var(--ok));
+}
+.lamp.pulse { animation: pulse 1.7s ease-in-out infinite; }
+@keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .28; } }
+
+.masthead .facts { margin-left: auto; display: flex; gap: 1.7rem; align-items: flex-end; flex-wrap: wrap; }
+.fact { text-align: right; }
+.fact .k {
+  display: block; font-size: 9.5px; letter-spacing: .22em;
+  text-transform: uppercase; color: var(--ink-faint); margin-bottom: .26rem;
+}
+.fact .v { font-size: .92rem; font-weight: 600; }
+.fact a { color: var(--ember); text-decoration: none; }
+.fact a:hover { text-decoration: underline; }
+
+/* ── view tabs + range selector ───────────────────────────────── */
+.bar {
+  display: flex; align-items: center; gap: .35rem; flex-wrap: wrap;
+  padding: .7rem 0 .9rem; border-bottom: 1px solid var(--rule); margin-bottom: 1.1rem;
+  animation: rise .7s .06s cubic-bezier(.2,.8,.2,1) both;
+}
+.tab {
+  background: none; border: 1px solid transparent; color: var(--ink-faint);
+  font: 600 10px/1 var(--mono); letter-spacing: .18em; text-transform: uppercase;
+  padding: .5rem .72rem; cursor: pointer; transition: color .2s, border-color .2s, background .2s;
+}
+.tab:hover { color: var(--ink); }
+.tab.on { color: var(--ember); border-color: var(--rule-lit); background: var(--panel); }
+.tab .n { color: var(--ink-faint); margin-left: .35rem; font-weight: 400; }
+.bar .sp { flex: 1; }
+.ranges { display: flex; gap: .25rem; align-items: center; }
+.ranges .rl {
+  font-size: 9.5px; letter-spacing: .2em; text-transform: uppercase;
+  color: var(--ink-faint); margin-right: .4rem;
+}
+.rbtn {
+  background: none; border: 1px solid var(--rule); color: var(--ink-dim);
+  font: 600 10px/1 var(--mono); letter-spacing: .1em;
+  padding: .42rem .6rem; cursor: pointer; transition: all .2s;
+}
+.rbtn:hover { color: var(--ink); border-color: var(--rule-lit); }
+.rbtn.on { color: var(--void); background: var(--ember); border-color: var(--ember); }
+
+/* ── panels ───────────────────────────────────────────────────── */
+.view { display: none; }
+.view.on { display: grid; grid-template-columns: repeat(12, 1fr); gap: .8rem; align-items: start; }
+.panel {
+  position: relative; grid-column: span 3;
+  background: linear-gradient(168deg, var(--panel-hi), var(--panel) 64%);
+  border: 1px solid var(--rule); padding: .9rem 1rem .95rem;
+  animation: rise .5s cubic-bezier(.2,.8,.2,1) both;
+  overflow: hidden;
+}
+.panel .tick {
+  position: absolute; width: 8px; height: 8px; pointer-events: none;
+  border-color: var(--rule-lit); border-style: solid; border-width: 0;
+}
+.panel .tick.tl { top: 5px; left: 5px;     border-top-width: 1px;    border-left-width: 1px; }
+.panel .tick.br { bottom: 5px; right: 5px; border-bottom-width: 1px; border-right-width: 1px; }
+.panel > h2 {
+  font-size: 9.5px; font-weight: 600; letter-spacing: .26em; text-transform: uppercase;
+  color: var(--ink-faint); margin-bottom: .7rem; display: flex; align-items: center; gap: .5rem;
+}
+.panel > h2 .note { margin-left: auto; letter-spacing: .08em; color: var(--ink-faint); font-weight: 400; }
+.span-3 { grid-column: span 3; } .span-4 { grid-column: span 4; }
+.span-6 { grid-column: span 6; } .span-8 { grid-column: span 8; }
+.span-12 { grid-column: span 12; }
+
+/* ── gauges ───────────────────────────────────────────────────── */
+.big { display: flex; align-items: baseline; gap: .45rem; margin-bottom: .1rem; }
+.big .n { font-size: 2.05rem; font-weight: 700; letter-spacing: -.035em; line-height: 1; }
+.big .u { font-size: .92rem; font-weight: 600; color: var(--ink-dim); }
+.big .side { margin-left: auto; font-size: 10.5px; color: var(--ink-faint); text-align: right; line-height: 1.35; }
+
+.meter { position: relative; height: 10px; background: #171b1f; overflow: hidden; margin: .65rem 0 .5rem; }
+.meter i {
+  display: block; height: 100%; width: 0; background: var(--accent, var(--ok));
+  box-shadow: 0 0 8px -1px var(--accent, var(--ok));
+  transition: width .7s cubic-bezier(.2,.8,.2,1), background-color .4s;
+}
+.meter::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: repeating-linear-gradient(90deg, transparent 0 4px, var(--panel) 4px 5px);
+}
+.meter.thin { height: 6px; margin: .28rem 0; }
+
+/* Chart hosts. The engraved backdrop stays in CSS; everything inside is
+   drawn by /chart.js, which keeps its own DOM across re-renders. */
+.chartbox {
+  position: relative; width: 100%; margin-top: .3rem; overflow: hidden;
+  background: repeating-linear-gradient(90deg, rgba(255,255,255,.022) 0 1px, transparent 1px 24px);
+  cursor: crosshair;
+}
+.zoomed {
+  display: none; align-items: center; gap: .4rem; margin-left: auto;
+  color: var(--ember); letter-spacing: .06em; font-size: 9.5px; text-transform: uppercase;
+}
+.zoomed.on { display: inline-flex; }
+.zoomed button {
+  background: none; border: 1px solid var(--rule-lit); color: var(--ink-dim);
+  font: inherit; padding: 0 .3rem; cursor: pointer; text-transform: uppercase;
+}
+.zoomed button:hover { color: var(--ink); border-color: var(--ember); }
+.axis {
+  display: flex; justify-content: space-between; margin-top: .25rem;
+  font-size: 9px; letter-spacing: .1em; color: var(--ink-faint);
+}
+.legend { display: flex; gap: 1rem; flex-wrap: wrap; margin-top: .45rem; font-size: 10.5px; color: var(--ink-dim); }
+.legend b { color: var(--ink); font-weight: 600; }
+.legend .sw { display: inline-block; width: 8px; height: 2px; margin-right: .35rem; vertical-align: middle; }
+
+/* ── rows ─────────────────────────────────────────────────────── */
+.rows { display: flex; flex-direction: column; gap: .45rem; }
+.row { display: grid; grid-template-columns: 1fr auto; gap: .6rem; align-items: center; font-size: 11.5px; }
+.row .nm { color: var(--ink-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .val { font-weight: 600; white-space: nowrap; }
+.row .val .dim { color: var(--ink-faint); font-weight: 400; }
+.row.stacked { grid-template-columns: 1fr; gap: .16rem; }
+
+/* ── cores + heatmap ──────────────────────────────────────────── */
+.cores { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: .5rem .8rem; }
+.core .lbl { display: flex; justify-content: space-between; font-size: 9.5px; color: var(--ink-faint); margin-bottom: .14rem; }
+.core .lbl b { color: var(--ink-dim); font-weight: 500; }
+.heat { display: block; width: 100%; image-rendering: pixelated; }
+.heat-scale {
+  display: flex; align-items: center; gap: .5rem; margin-top: .45rem;
+  font-size: 9px; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-faint);
+}
+.heat-scale .grad { flex: 1; height: 6px; max-width: 180px;
+  background: linear-gradient(90deg, #101418, var(--ok), var(--warn), var(--crit)); }
+
+/* ── tables ───────────────────────────────────────────────────── */
+.tools { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-bottom: .7rem; }
+.tools input, .tools select {
+  background: #12161a; border: 1px solid var(--rule); color: var(--ink);
+  font: 400 11.5px/1 var(--mono); padding: .45rem .55rem; outline: none;
+}
+.tools input:focus, .tools select:focus { border-color: var(--ember); }
+.tools input { min-width: 190px; }
+.tools .hint { font-size: 9.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-faint); }
+.tools .sp { flex: 1; }
+
+table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+thead th {
+  text-align: left; font-size: 9.5px; font-weight: 600; letter-spacing: .18em;
+  text-transform: uppercase; color: var(--ink-faint);
+  padding: 0 .5rem .5rem 0; border-bottom: 1px solid var(--rule);
+  cursor: pointer; user-select: none; white-space: nowrap;
+}
+thead th:hover { color: var(--ink); }
+thead th.r, td.r { text-align: right; }
+thead th.sorted { color: var(--ember); }
+thead th .ar { opacity: .8; margin-left: .25rem; }
+tbody td { padding: .26rem .5rem .26rem 0; border-bottom: 1px solid rgba(30,36,41,.55); white-space: nowrap; }
+tbody tr { transition: background .18s; cursor: pointer; }
+tbody tr:hover { background: rgba(226,103,60,.06); }
+tbody tr.sel { background: rgba(226,103,60,.1); }
+tbody td.cmd { color: var(--ink-dim); max-width: 0; width: 99%; overflow: hidden; text-overflow: ellipsis; }
+tbody td.nm { font-weight: 600; }
+td .pid { color: var(--ink-faint); }
+
+/* ── alerts ───────────────────────────────────────────────────── */
+.alert { border-left: 2px solid var(--accent, var(--warn)); padding: .32rem 0 .38rem .65rem; margin-bottom: .5rem; }
+.alert .top { display: flex; gap: .6rem; align-items: baseline; font-size: 11.5px; }
+.alert .lv { font-weight: 700; letter-spacing: .1em; text-transform: uppercase; font-size: 9.5px; color: var(--accent, var(--warn)); }
+.alert .when { margin-left: auto; color: var(--ink-faint); font-size: 10px; }
+.alert .culprit { font-size: 10.5px; color: var(--ink-dim); margin-top: .16rem; }
+.quiet { color: var(--ink-faint); font-size: 11px; letter-spacing: .06em; }
+
+/* ── process detail drawer ────────────────────────────────────── */
+.drawer {
+  position: fixed; right: 0; top: 0; bottom: 0; width: min(440px, 92vw); z-index: 30;
+  background: linear-gradient(200deg, var(--panel-hi), var(--panel) 60%);
+  border-left: 1px solid var(--rule-lit); padding: 1.4rem 1.5rem;
+  transform: translateX(100%); transition: transform .3s cubic-bezier(.2,.8,.2,1);
+  overflow-y: auto; box-shadow: -30px 0 60px -30px #000;
+}
+.drawer.on { transform: none; }
+.drawer h3 { font-size: 1.15rem; font-weight: 700; letter-spacing: -.01em; margin-bottom: .2rem; }
+.drawer .sub { font-size: 10px; letter-spacing: .18em; text-transform: uppercase; color: var(--ink-faint); margin-bottom: 1.1rem; }
+.drawer .kv { display: grid; grid-template-columns: 6.5rem 1fr; gap: .3rem .8rem; font-size: 11.5px; margin-bottom: 1rem; }
+.drawer .kv dt { color: var(--ink-faint); }
+.drawer .kv dd { color: var(--ink); word-break: break-all; }
+.drawer .x {
+  position: absolute; top: 1rem; right: 1.1rem; background: none; border: none;
+  color: var(--ink-faint); font: 600 14px/1 var(--mono); cursor: pointer;
+}
+.drawer .x:hover { color: var(--ember); }
+
+/* ── help sheet ───────────────────────────────────────────────── */
+.scrim {
+  position: fixed; inset: 0; z-index: 40; display: none;
+  background: rgba(6,7,9,.78); backdrop-filter: blur(3px);
+  align-items: center; justify-content: center; padding: 2rem;
+}
+.scrim.on { display: flex; animation: fade .22s ease both; }
+@keyframes fade { from { opacity: 0 } to { opacity: 1 } }
+.sheet {
+  position: relative; width: min(620px, 100%);
+  background: linear-gradient(168deg, var(--panel-hi), var(--panel) 64%);
+  border: 1px solid var(--rule-lit); padding: 1.5rem 1.7rem 1.4rem;
+  box-shadow: 0 30px 70px -30px #000;
+}
+.sheet h3 { font-size: 10px; letter-spacing: .3em; text-transform: uppercase; color: var(--ember); margin-bottom: 1rem; font-weight: 600; }
+.sheet dl { display: grid; grid-template-columns: 5rem 1fr; gap: .38rem 1rem; font-size: 11.5px; }
+.sheet dt { color: var(--ink); font-weight: 700; }
+.sheet dd { color: var(--ink-dim); }
+.sheet .close { margin-top: 1.1rem; font-size: 10px; letter-spacing: .16em; text-transform: uppercase; color: var(--ink-faint); }
+.paused-tag { color: var(--warn); font-weight: 700; letter-spacing: .18em; }
+
+footer {
+  margin-top: 1.5rem; padding-top: .8rem; border-top: 1px solid var(--rule);
+  display: flex; gap: 1.3rem; flex-wrap: wrap;
+  font-size: 9.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-faint);
+}
+footer .dot { color: var(--ember); }
+
+@keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@media (max-width: 1400px) { .panel, .span-3 { grid-column: span 4; } .span-6, .span-8 { grid-column: span 8; } }
+@media (max-width: 1000px) { .panel, .span-3, .span-4, .span-6, .span-8 { grid-column: span 6; } }
+@media (max-width: 680px)  { .view.on { grid-template-columns: repeat(6, 1fr); } .panel, [class^="span-"] { grid-column: span 6; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="masthead" id="masthead">
+    <div class="identity">
+      <div class="host" id="m-host">—</div>
+      <div class="sub" id="m-os">connecting…</div>
+    </div>
+    <div class="verdict-badge" id="m-badge">
+      <span class="lamp"></span><span class="word" id="m-verdict">…</span>
+    </div>
+    <div class="facts">
+      <div class="fact"><span class="k">uptime</span><span class="v" id="m-uptime">—</span></div>
+      <div class="fact"><span class="k">tasks</span><span class="v" id="m-tasks">—</span></div>
+      <div class="fact"><span class="k">updated</span><span class="v" id="m-time">—</span></div>
+      <div class="fact" id="m-fleet" hidden><span class="k">fleet</span><span class="v"><a href="/fleet">roster →</a></span></div>
+    </div>
+  </header>
+
+  <nav class="bar">
+    <button class="tab on" data-view="overview">overview</button>
+    <button class="tab" data-view="cpu">cpu</button>
+    <button class="tab" data-view="proc">processes<span class="n" id="t-proc"></span></button>
+    <button class="tab" data-view="net">network</button>
+    <button class="tab" data-view="storage">storage</button>
+    <button class="tab" data-view="thermal">thermals</button>
+    <button class="tab" data-view="containers">containers<span class="n" id="t-ctr"></span></button>
+    <button class="tab" data-view="alerts">events<span class="n" id="t-alerts"></span></button>
+    <button class="tab" data-view="explore">explore</button>
+    <span class="sp"></span>
+    <div class="zoomed" id="zoomtag"><span></span><button id="unzoom">reset</button></div>
+    <div class="ranges" id="ranges">
+      <span class="rl">range</span>
+      <button class="rbtn" data-range="300">5m</button>
+      <button class="rbtn on" data-range="1800">30m</button>
+      <button class="rbtn" data-range="3600">1h</button>
+      <button class="rbtn" data-range="10800">3h</button>
+    </div>
+  </nav>
+
+  <main>
+    <section class="view on" id="v-overview">
+      <div class="panel" id="p-cpu"></div>
+      <div class="panel" id="p-mem"></div>
+      <div class="panel" id="p-swap"></div>
+      <div class="panel" id="p-load"></div>
+      <div class="panel span-4" id="p-gpu"></div>
+      <div class="panel span-4" id="p-net"></div>
+      <div class="panel span-4" id="p-disk"></div>
+      <div class="panel span-4" id="p-fs"></div>
+      <div class="panel span-4" id="p-sens"></div>
+      <div class="panel span-4" id="p-alerts"></div>
+      <div class="panel span-12" id="p-proctop"></div>
+    </section>
+
+    <section class="view" id="v-cpu">
+      <div class="panel span-8" id="p-cpuhist"></div>
+      <div class="panel span-4" id="p-cpubreak"></div>
+      <div class="panel span-12" id="p-cores"></div>
+      <div class="panel span-12" id="p-heat"></div>
+    </section>
+
+    <section class="view" id="v-proc">
+      <div class="panel span-12" id="p-proc"></div>
+    </section>
+
+    <section class="view" id="v-net">
+      <div class="panel span-6" id="p-nethist"></div>
+      <div class="panel span-6" id="p-netif"></div>
+      <div class="panel span-6" id="p-ports"></div>
+      <div class="panel span-6" id="p-conn"></div>
+    </section>
+
+    <section class="view" id="v-storage">
+      <div class="panel span-6" id="p-diskhist"></div>
+      <div class="panel span-6" id="p-fsfull"></div>
+      <div class="panel span-6" id="p-diskdev"></div>
+      <div class="panel span-6" id="p-smart"></div>
+    </section>
+
+    <section class="view" id="v-thermal">
+      <div class="panel span-8" id="p-temphist"></div>
+      <div class="panel span-4" id="p-battery"></div>
+      <div class="panel span-12" id="p-sensfull"></div>
+    </section>
+
+    <section class="view" id="v-containers">
+      <div class="panel span-12" id="p-ctr"></div>
+    </section>
+
+    <section class="view" id="v-alerts">
+      <div class="panel span-12" id="p-timeline"></div>
+      <div class="panel span-6" id="p-alertlog"></div>
+      <div class="panel span-6" id="p-anomaly"></div>
+    </section>
+
+    <section class="view" id="v-explore">
+      <div class="panel span-12" id="p-explore"></div>
+    </section>
+  </main>
+
+  <footer>
+    <span><span class="dot">●</span> ferrisight console</span>
+    <span id="f-timings">—</span>
+    <span id="f-hist"></span>
+    <span id="f-state"></span>
+    <span id="f-err"></span>
+    <span style="margin-left:auto">press ? for keys</span>
+  </footer>
+</div>
+
+<aside class="drawer" id="drawer">
+  <button class="x" id="drawer-x">✕</button>
+  <div id="drawer-body"></div>
+</aside>
+
+<div class="scrim" id="help">
+  <div class="sheet">
+    <span class="tick tl"></span><span class="tick br"></span>
+    <h3>keyboard — same language as the tui</h3>
+    <dl>
+      <dt>1 … 9</dt><dd>switch view (overview, cpu, processes, network, storage, thermals, containers, events, explore)</dd>
+      <dt>tab</dt><dd>next view</dd>
+      <dt>/</dt><dd>filter processes (regex or substring)</dd>
+      <dt>c m i t</dt><dd>sort processes by cpu · memory · io · time</dd>
+      <dt>enter</dt><dd>open the selected process</dd>
+      <dt>space</dt><dd>freeze the display (polling pauses)</dd>
+      <dt>[ ]</dt><dd>shorter / longer time range</dd>
+      <dt>r</dt><dd>refresh now</dd>
+      <dt>F</dt><dd>fleet roster</dd>
+      <dt>?</dt><dd>this sheet — esc closes</dd>
+    </dl>
+    <div class="close">view, range, sort and filter persist in this browser</div>
+  </div>
+</div>
+
+<script>
+/* ═══════════════════════════════════════════════════════════════════
+   State. View/range/sort/filter persist per browser — the web
+   counterpart of the TUI's session.json.
+   ═══════════════════════════════════════════════════════════════════ */
+const UI = Object.assign(
+  { view: "overview", range: 1800, sort: "cpu_percent", desc: true, filter: "", paused: false, kernel: false },
+  JSON.parse(localStorage.getItem("ferrisight.ui2") || "{}")
+);
+const saveUI = () => localStorage.setItem("ferrisight.ui2", JSON.stringify(UI));
+
+let SNAP = {};        // latest /api/4/all
+let HIST = null;      // latest /api/4/history
+let SELPID = null;    // process drawer target
+let CAPS = { fleet: false };   // server capabilities (/api/4/config)
+
+/* Where the fleet roster lives, if anywhere:
+   - this host serves one (started with --fleet), or
+   - we arrived from a hub's roster (?hub=… or the referrer), or
+   - a hub was remembered from an earlier visit.
+   Without one, the fleet link is hidden rather than pointing at a page
+   this machine doesn't serve. */
+function resolveHub() {
+  const params = new URLSearchParams(location.search);
+  const fromQuery = params.get("hub");
+  if (fromQuery) {
+    try {
+      localStorage.setItem("ferrisight.hub", new URL(fromQuery).origin);
+      params.delete("hub");
+      const q = params.toString();
+      history.replaceState(null, "", location.pathname + (q ? `?${q}` : "") + location.hash);
+    } catch (e) { /* ignore a malformed hub */ }
+  } else if (document.referrer) {
+    try {
+      const r = new URL(document.referrer);
+      if (r.pathname.startsWith("/fleet") && r.origin !== location.origin) {
+        localStorage.setItem("ferrisight.hub", r.origin);
+      }
+    } catch (e) { /* opaque referrer */ }
+  }
+  if (CAPS.fleet) return "/fleet";
+  const stored = localStorage.getItem("ferrisight.hub");
+  return stored ? `${stored}/fleet` : null;
+}
+
+/* ── formatting ─────────────────────────────────────────────────── */
+const KB = 1024;
+function bytes(b) {
+  if (b == null || !isFinite(b)) return "—";
+  const u = ["B", "K", "M", "G", "T", "P"];
+  let i = 0, v = b;
+  while (v >= KB && i < u.length - 1) { v /= KB; i++; }
+  return (v >= 100 || i === 0 ? v.toFixed(0) : v.toFixed(1)) + u[i];
+}
+const rate = b => b == null ? "—" : bytes(b) + "/s";
+const pct1 = v => v == null || !isFinite(v) ? "—" : v.toFixed(1);
+function uptime(s) {
+  if (s == null) return "—";
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
+}
+function hms(sec) {
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = Math.floor(sec % 60);
+  return h ? `${h}h${String(m).padStart(2, "0")}` : `${m}m${String(s).padStart(2, "0")}`;
+}
+const clock = e => new Date(e * 1000).toLocaleTimeString([], { hour12: false, hour: "2-digit", minute: "2-digit" });
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+const sev = v => v == null ? "var(--ok)" : v >= 90 ? "var(--crit)" : v >= 70 ? "var(--warn)" : "var(--ok)";
+const coolSev = v => (v ?? 0) >= 50 ? "var(--cool)" : "var(--ok)";
+const tempSev = c => c == null ? "var(--ok)" : c >= 90 ? "var(--crit)" : c >= 80 ? "var(--warn)" : "var(--ok)";
+const ticks = `<span class="tick tl"></span><span class="tick br"></span>`;
+const meter = (v, cls = "") => `<div class="meter ${cls}"><i style="width:${Math.max(0, Math.min(100, v ?? 0))}%"></i></div>`;
+const at = (p, f) => (SNAP[p] || {})[f];
+
+/* ═══ auth ════════════════════════════════════════════════════════
+   A server started with --token rejects every request for data without
+   one, including this page's own polling. The page picks the token out of its
+   own URL (`?token=…`) and keeps it: reloading, deep links and the fleet
+   link all keep working, and it never has to be typed twice.
+   ═══════════════════════════════════════════════════════════════════ */
+const TOKEN = (() => {
+  const params = new URLSearchParams(location.search);
+  const fromUrl = params.get("token");
+  if (fromUrl) {
+    try { sessionStorage.setItem("ferrisight.token", fromUrl); } catch (e) { /* private mode */ }
+    // Drop it from the visible URL: it has been captured for the session, and
+    // a secret sitting in the address bar ends up in history, in a screenshot,
+    // and in whatever the next person pastes into chat.
+    params.delete("token");
+    const q = params.toString();
+    history.replaceState(null, "", location.pathname + (q ? `?${q}` : "") + location.hash);
+    return fromUrl;
+  }
+  try { return sessionStorage.getItem("ferrisight.token") || ""; } catch (e) { return ""; }
+})();
+
+/* Add the token to a path, preserving whatever query it already carries. */
+function withToken(path) {
+  if (!TOKEN) return path;
+  return path + (path.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(TOKEN);
+}
+
+const apiFetch = path => fetch(withToken(path), { cache: "no-store" });
+
+/* The page loads without the token, its data doesn't. */
+const NEEDS_TOKEN = "this server needs its token: open the page with ?token=… in the address";
+const json = r => { if (r.status === 401) throw new Error(NEEDS_TOKEN); return r.json(); };
+const trouble = e => (e.message === NEEDS_TOKEN ? NEEDS_TOKEN : "link interrupted — retrying");
+
+/* ═══ charts ══════════════════════════════════════════════════════
+   Server-side history (/api/4/history) is the source: charts survive a
+   refresh and cover hours, which is what made an external TSDB feel
+   mandatory before. `fixed` pins the y-axis (percent series); rate
+   series auto-scale with headroom and draw line-only, since a constant
+   rate under an area fill is just a filled rectangle.
+   ═══════════════════════════════════════════════════════════════════ */
+function series(name) { return (HIST && HIST.series && HIST.series[name]) || []; }
+
+/* Peak across several series — the note above a chart must agree with the
+   axis inside it, and the axis scales to whichever series is largest. */
+const peakOf = (...arrs) => Math.max(0, ...arrs.flat().filter(Number.isFinite));
+
+const CHARTS = new Map();    // id → live FSChart, kept across re-renders
+const PENDING = new Map();   // id → options for the next mount
+
+/* Reserve a chart inside a render string.
+   Views rebuild their innerHTML every poll, which would destroy a chart
+   mid-hover — so the instance lives in CHARTS and is re-parented into this
+   box once the HTML lands. Same chart, new frame around it. */
+function chartSlot(id, opts) {
+  PENDING.set(id, opts);
+  return `<div class="chartbox" data-ch="${id}" style="height:${opts.height || 52}px"></div>`;
+}
+
+/* Adopt every slot the current view just rendered. */
+function mountCharts() {
+  if (!window.FSChart) return;
+  document.querySelectorAll(".chartbox[data-ch]").forEach(box => {
+    const id = box.dataset.ch, o = PENDING.get(id);
+    if (!o) return;
+    let c = CHARTS.get(id);
+    if (!c) { c = FSChart.create(o); CHARTS.set(id, c); }
+    else c.setOptions(o);
+    if (c.root.parentNode !== box) box.appendChild(c.root);
+    c.update(o.t || (HIST && HIST.t) || [], o.data);
+  });
+}
+
+/* One series, taking the panel's --accent (percent gauges and the like). */
+const one = (key, label) => [{ key, label }];
+
+function gauge(el, o) {
+  el.style.setProperty("--accent", o.accent);
+  const pctFill = o.fixed === 100 ? parseFloat(o.value) : Math.min(100, (parseFloat(o.value) / (o.fixed || 100)) * 100);
+  el.innerHTML = `${ticks}
+    <h2>${o.title}${o.note ? `<span class="note">${o.note}</span>` : ""}</h2>
+    <div class="big"><span class="n">${o.value}</span><span class="u">${o.unit}</span>
+      ${o.side ? `<span class="side">${o.side}</span>` : ""}</div>
+    ${meter(pctFill)}
+    ${chartSlot(o.id, { unit: o.unit2 || "percent", fixed: o.fixed, axes: "compact",
+                        series: [{ key: "v", label: o.title, fill: o.fill !== false }],
+                        data: { v: o.series } })}
+    ${o.legend ? `<div class="legend">${o.legend}</div>` : ""}`;
+}
+
+/* ═══ views ═══════════════════════════════════════════════════════ */
+function renderOverview() {
+  const cpu = SNAP.cpu || {}, mem = SNAP.mem || {}, swp = SNAP.memswap || {}, load = SNAP.load || {};
+  gauge(document.getElementById("p-cpu"), {
+    id: "cpu", title: "processor", value: pct1(cpu.total), unit: "%", accent: sev(cpu.total),
+    series: series("cpu"), fixed: 100, side: `${load.cpucore ?? "—"} cores`,
+    note: at("system", "cpu_current_freq_mhz")
+      ? `${(at("system", "cpu_current_freq_mhz") / 1000).toFixed(2)} GHz` : "",
+    legend: `<span>user <b>${pct1(cpu.user)}%</b></span><span>sys <b>${pct1(cpu.system)}%</b></span>
+             <span>io <b>${pct1(cpu.iowait)}%</b></span>`,
+  });
+  gauge(document.getElementById("p-mem"), {
+    id: "mem", title: "memory", value: pct1(mem.percent), unit: "%", accent: sev(mem.percent),
+    series: series("mem"), fixed: 100, side: `${bytes(mem.used)} / ${bytes(mem.total)}`,
+    legend: `<span>avail <b>${bytes(mem.available)}</b></span><span>free <b>${bytes(mem.free)}</b></span>`,
+  });
+  gauge(document.getElementById("p-swap"), {
+    id: "swap", title: "swap", value: pct1(swp.percent), unit: "%", accent: sev(swp.percent),
+    series: series("swap"), fixed: 100, side: `${bytes(swp.used)} / ${bytes(swp.total)}`,
+  });
+  const cores = load.cpucore || 1;
+  gauge(document.getElementById("p-load"), {
+    id: "load", title: "load average", unit2: "number",
+    value: load.min1?.toFixed(2) ?? "—", unit: "",
+    accent: sev(((load.min1 ?? 0) / cores) * 100), series: series("load1"), fixed: Math.max(cores, 1),
+    side: `per-core ${(((load.min1 ?? 0) / cores) * 100).toFixed(0)}%`,
+    legend: `<span>5m <b>${load.min5?.toFixed(2) ?? "—"}</b></span><span>15m <b>${load.min15?.toFixed(2) ?? "—"}</b></span>`,
+  });
+
+  // GPU
+  const gp = document.getElementById("p-gpu");
+  const gpus = (SNAP.gpu && SNAP.gpu.gpus) || [];
+  gp.dataset.empty = gpus.length ? "0" : "1";
+  if (gpus.length) {
+    const g = gpus[0];
+    gp.style.setProperty("--accent", coolSev(g.gpu_percent));
+    gp.innerHTML = `${ticks}<h2>graphics<span class="note">${esc(g.name || "")}</span></h2>
+      <div class="big"><span class="n">${pct1(g.gpu_percent)}</span><span class="u">%</span>
+        <span class="side">${g.temperature ?? "—"}°C · ${((g.power_usage_mw || 0) / 1000).toFixed(0)}/${((g.power_limit_mw || 0) / 1000).toFixed(0)}W</span></div>
+      ${meter(g.gpu_percent)}${chartSlot("gpu", { unit: "percent", fixed: 100, axes: "compact",
+        series: one("v", "gpu"), data: { v: series("gpu") } })}
+      <div class="row stacked" style="--accent:${coolSev(g.memory_percent)};margin-top:.5rem">
+        <div class="row"><span class="nm">vram</span><span class="val">${bytes(g.memory_used)} <span class="dim">/ ${bytes(g.memory_total)}</span></span></div>
+        ${meter(g.memory_percent, "thin")}
+      </div>
+      <div class="legend"><span>core <b>${g.clock_graphics_mhz ?? "—"}MHz</b></span><span>fan <b>${g.fan_speed ?? 0}%</b></span></div>`;
+  }
+
+  // Network + disk (rate charts: line only)
+  const rx = series("net_rx"), tx = series("net_tx");
+  const netEl = document.getElementById("p-net");
+  netEl.style.setProperty("--accent", "var(--cool)");
+  netEl.innerHTML = `${ticks}<h2>network<span class="note">peak ${bytes(peakOf(rx, tx))}/s</span></h2>
+    <div class="big"><span class="n">${bytes(rx.at(-1))}</span><span class="u">↓/s</span>
+      <span class="side">${bytes(tx.at(-1))} ↑/s</span></div>
+    ${chartSlot("ov-net", { unit: "rate", axes: "compact", series: [
+        { key: "rx", label: "rx", color: "var(--cool)", fill: false },
+        { key: "tx", label: "tx", color: "var(--violet)", fill: false }],
+        data: { rx, tx } })}
+    <div class="legend"><span><i class="sw" style="background:var(--cool)"></i>rx</span>
+      <span><i class="sw" style="background:var(--violet)"></i>tx</span></div>`;
+
+  const dr = series("disk_r"), dw = series("disk_w");
+  const dEl = document.getElementById("p-disk");
+  dEl.style.setProperty("--accent", "var(--cool)");
+  dEl.innerHTML = `${ticks}<h2>disk i/o<span class="note">peak ${bytes(peakOf(dr, dw))}/s</span></h2>
+    <div class="big"><span class="n">${bytes(dw.at(-1))}</span><span class="u">w/s</span>
+      <span class="side">${bytes(dr.at(-1))} r/s</span></div>
+    ${chartSlot("ov-disk", { unit: "rate", axes: "compact", series: [
+        { key: "w", label: "write", color: "var(--cool)", fill: false },
+        { key: "r", label: "read", color: "var(--violet)", fill: false }],
+        data: { w: dw, r: dr } })}
+    <div class="legend"><span><i class="sw" style="background:var(--cool)"></i>write</span>
+      <span><i class="sw" style="background:var(--violet)"></i>read</span></div>`;
+
+  document.getElementById("p-fs").innerHTML = fsPanel(4);
+  const sens = ((SNAP.sensors && SNAP.sensors.sensors) || []);
+  const sEl = document.getElementById("p-sens");
+  sEl.dataset.empty = sens.length ? "0" : "1";
+  if (sens.length) sEl.innerHTML = sensorPanel(sens.slice(0, 6));
+  document.getElementById("p-alerts").innerHTML = alertPanel(4);
+  document.getElementById("p-proctop").innerHTML = procTable(procList().slice(0, 10), { compact: true });
+}
+
+function fsPanel(limit) {
+  const fss = ((SNAP.fs && SNAP.fs.filesystems) || []).slice(0, limit);
+  return `${ticks}<h2>filesystems</h2><div class="rows">${fss.map(f => `
+    <div class="row stacked" style="--accent:${sev(f.percent)}">
+      <div class="row"><span class="nm">${esc(f.mount_point)} <span class="dim">${esc(f.fs_type)}</span></span>
+        <span class="val">${(f.percent ?? 0).toFixed(0)}% <span class="dim">${bytes(f.used)}/${bytes(f.size)}</span></span></div>
+      ${meter(f.percent, "thin")}</div>`).join("") || `<div class="quiet">no filesystems</div>`}</div>`;
+}
+
+function sensorPanel(sens) {
+  const hottest = Math.max(...sens.map(s => s.value || 0));
+  return `${ticks}<h2>thermals<span class="note">peak ${hottest.toFixed(0)}°C</span></h2>
+    <div class="rows">${sens.map(s => `
+      <div class="row stacked" style="--accent:${tempSev(s.value)}">
+        <div class="row"><span class="nm">${esc(s.label)}</span>
+          <span class="val">${(s.value ?? 0).toFixed(0)}°${esc(s.unit || "C")}</span></div>
+        ${meter(Math.min(100, s.value || 0), "thin")}</div>`).join("")}</div>`;
+}
+
+function alertPanel(limit) {
+  const log = ((SNAP.alerts && SNAP.alerts.log) || []).slice().reverse().slice(0, limit);
+  const anomalies = Object.entries(SNAP.anomaly || {});
+  return `${ticks}<h2>alerts<span class="note">${(SNAP.alerts || {}).active || 0} active</span></h2>
+    ${log.map(a => `
+      <div class="alert" style="--accent:${a.level === "critical" ? "var(--crit)" : "var(--warn)"}">
+        <div class="top"><span class="lv">${esc(a.level)}</span>
+          <span>${esc(a.metric)} <b>${a.peak}${esc(a.unit || "")}</b></span>
+          <span class="when">${esc(a.started_wall)}${a.ongoing ? " · ongoing" : ""}</span></div>
+        ${a.culprit ? `<div class="culprit">↳ ${esc(a.culprit)}</div>` : ""}</div>`).join("")
+      || `<div class="quiet">no alerts logged</div>`}
+    ${anomalies.length ? `<div class="alert" style="--accent:var(--cool)">
+      <div class="top"><span class="lv">unusual</span>
+      <span>${anomalies.map(([k, v]) => `${esc(k)} <b>${v.z}σ</b>`).join(" · ")}</span></div>
+      <div class="culprit">↳ outside this machine's learned baseline</div></div>` : ""}`;
+}
+
+/* ── cpu view: history, breakdown, cores, heatmap ───────────────── */
+function renderCpu() {
+  const cpu = SNAP.cpu || {};
+  const el = document.getElementById("p-cpuhist");
+  el.style.setProperty("--accent", sev(cpu.total));
+  el.innerHTML = `${ticks}<h2>cpu history<span class="note">${HIST ? HIST.samples + " samples" : ""}</span></h2>
+    <div class="big"><span class="n">${pct1(cpu.total)}</span><span class="u">%</span>
+      <span class="side">peak ${pct1(Math.max(0, ...series("cpu").filter(Number.isFinite)))}%</span></div>
+    ${chartSlot("cpu-tall", { height: 132, unit: "percent", fixed: 100, axes: "full",
+        series: one("v", "cpu"), data: { v: series("cpu") } })}`;
+
+  const br = document.getElementById("p-cpubreak");
+  br.style.setProperty("--accent", "var(--violet)");
+  br.innerHTML = `${ticks}<h2>breakdown</h2>
+    <div class="rows">
+      ${[["user", cpu.user, "var(--ok)"], ["system", cpu.system, "var(--violet)"],
+         ["iowait", cpu.iowait, "var(--warn)"], ["idle", cpu.idle, "var(--ink-faint)"]].map(([k, v, c]) => `
+        <div class="row stacked" style="--accent:${c}">
+          <div class="row"><span class="nm">${k}</span><span class="val">${pct1(v)}%</span></div>
+          ${meter(v, "thin")}</div>`).join("")}
+    </div>
+    <div class="legend" style="margin-top:.7rem">
+      <span>iowait peak <b>${pct1(Math.max(0, ...series("iowait").filter(Number.isFinite)))}%</b></span></div>
+    ${chartSlot("iowait", { unit: "percent", fixed: 100, axes: "compact",
+        series: one("v", "iowait"), data: { v: series("iowait") } })}`;
+
+  const percpu = Array.isArray(SNAP.percpu) ? SNAP.percpu : [];
+  document.getElementById("p-cores").innerHTML = `${ticks}
+    <h2>cores<span class="note">${percpu.length} logical</span></h2>
+    <div class="cores">${percpu.map(c => `
+      <div class="core" style="--accent:${sev(c.total)}">
+        <div class="lbl"><span>${c.cpu_number}</span><b>${(c.total ?? 0).toFixed(0)}%</b></div>
+        ${meter(c.total, "thin")}</div>`).join("")}</div>`;
+
+  document.getElementById("p-heat").innerHTML = `${ticks}
+    <h2>core heatmap<span class="note">time →, one row per core</span></h2>
+    ${heatmap()}
+    <div class="heat-scale"><span>idle</span><span class="grad"></span><span>saturated</span></div>`;
+}
+
+/* Per-core utilization over time as an SVG heat matrix: instantly shows
+   a pinned core, an unbalanced workload, or a migrating hot thread. */
+function heatmap() {
+  const rows = (HIST && HIST.cores) || [];
+  if (!rows.length) return `<div class="quiet">collecting…</div>`;
+  const ncores = rows[0].length, w = rows.length, cell = 1;
+  // Gamma-corrected ramp: on a mostly-idle box a linear scale renders the
+  // whole matrix near-black. sqrt lifts low utilization into view while
+  // keeping saturation distinct at the top.
+  const color = v => {
+    const t = Math.sqrt(Math.max(0, Math.min(100, v)) / 100);
+    if (t < .55) { const u = t / .55; return `rgb(${18 + u * 100},${26 + u * 150},${32 + u * 90})`; }
+    if (t < .8)  { const u = (t - .55) / .25; return `rgb(${118 + u * 100},${176 - u * 10},${122 - u * 60})`; }
+    const u = (t - .8) / .2; return `rgb(${218 + u * 10},${166 - u * 80},${62 - u * 5})`;
+  };
+  let cells = "";
+  rows.forEach((row, x) => row.forEach((v, y) => {
+    cells += `<rect x="${x * cell}" y="${y * 3}" width="${cell}" height="3" fill="${color(v)}"/>`;
+  }));
+  return `<svg class="heat" viewBox="0 0 ${w * cell} ${ncores * 3}" preserveAspectRatio="none"
+           style="height:${Math.max(60, ncores * 6)}px">${cells}</svg>`;
+}
+
+/* ── processes: sortable, filterable, drill-in ──────────────────── */
+const COLS = [
+  { k: "cmd_basename", label: "process", w: "" },
+  { k: "user", label: "user" },
+  { k: "cpu_percent", label: "cpu%", r: true, num: true },
+  { k: "memory_percent", label: "mem%", r: true, num: true },
+  { k: "memory", label: "rss", r: true, num: true, fmt: bytes },
+  { k: "io_read_per_sec", label: "read", r: true, num: true, fmt: rate },
+  { k: "io_write_per_sec", label: "write", r: true, num: true, fmt: rate },
+  { k: "num_threads", label: "thr", r: true, num: true },
+  { k: "cpu_time", label: "time", r: true, num: true, fmt: v => hms(v || 0) },
+  { k: "nice", label: "ni", r: true, num: true },
+  { k: "cmdline", label: "command", cmd: true },
+];
+
+function procList() {
+  let ps = ((SNAP.processcount || {}).processes || []).slice();
+  const f = (UI.filter || "").trim();
+  if (f) {
+    let re = null;
+    try { re = new RegExp(f, "i"); } catch (e) { re = null; }
+    ps = ps.filter(p => {
+      const hay = `${p.cmd_basename || p.name} ${p.cmdline || ""} ${p.user || ""} ${p.pid}`;
+      return re ? re.test(hay) : hay.toLowerCase().includes(f.toLowerCase());
+    });
+  }
+  const k = UI.sort, dir = UI.desc ? -1 : 1;
+  ps.sort((a, b) => {
+    const va = a[k], vb = b[k];
+    if (typeof va === "number" || typeof vb === "number") return ((va || 0) - (vb || 0)) * dir;
+    return String(va ?? "").localeCompare(String(vb ?? "")) * dir;
+  });
+  return ps;
+}
+
+function procTable(ps, { compact = false } = {}) {
+  const cols = compact ? COLS.filter(c => !["io_read_per_sec", "io_write_per_sec", "nice", "cpu_time"].includes(c.k)) : COLS;
+  const head = cols.map(c => {
+    const on = UI.sort === c.k;
+    return `<th class="${c.r ? "r" : ""}${on ? " sorted" : ""}" data-sort="${c.k}">${c.label}${on ? `<span class="ar">${UI.desc ? "▼" : "▲"}</span>` : ""}</th>`;
+  }).join("");
+  const body = ps.map(p => `
+    <tr data-pid="${esc(p.pid)}" class="${SELPID === p.pid ? "sel" : ""}">
+      ${cols.map(c => {
+        if (c.k === "cmd_basename") return `<td class="nm">${esc(p.cmd_basename || p.name)} <span class="pid">${esc(p.pid)}</span></td>`;
+        if (c.cmd) return `<td class="cmd">${esc(p.cmdline || "")}</td>`;
+        const v = p[c.k];
+        const txt = c.fmt ? c.fmt(v) : (c.num ? pct1(v) : esc(v ?? ""));
+        const style = c.k === "cpu_percent" ? `style="color:${sev(v)}"` : "";
+        return `<td class="${c.r ? "r" : ""}" ${style}>${txt}</td>`;
+      }).join("")}
+    </tr>`).join("");
+  const total = (SNAP.processcount || {}).total || 0;
+  const tools = compact ? "" : `
+    <div class="tools">
+      <input id="pfilter" placeholder="filter — regex or substring  ( / )" value="${esc(UI.filter)}">
+      <span class="hint">${ps.length} of ${total}</span>
+      <span class="sp"></span>
+      <span class="hint">click a row for detail · click a header to sort</span>
+    </div>`;
+  return `${ticks}<h2>processes<span class="note">${compact ? `top ${ps.length}` : `${total} total`}</span></h2>
+    ${tools}<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+}
+
+function renderProc() {
+  document.getElementById("p-proc").innerHTML = procTable(procList());
+  document.getElementById("t-proc").textContent = (SNAP.processcount || {}).total || "";
+}
+
+function openDrawer(pid) {
+  const p = ((SNAP.processcount || {}).processes || []).find(x => String(x.pid) === String(pid));
+  if (!p) return;
+  SELPID = String(pid);
+  const d = document.getElementById("drawer");
+  document.getElementById("drawer-body").innerHTML = `
+    <h3>${esc(p.cmd_basename || p.name)}</h3>
+    <div class="sub">pid ${esc(p.pid)} · ${esc(p.user || "")} · ${esc(p.status || "")}</div>
+    <dl class="kv">
+      <dt>cpu</dt><dd>${pct1(p.cpu_percent)}%  <span class="quiet">(mean ${pct1(p.cpu_mean)} · peak ${pct1(p.cpu_max)})</span></dd>
+      <dt>memory</dt><dd>${bytes(p.memory)} — ${pct1(p.memory_percent)}%</dd>
+      <dt>virtual</dt><dd>${bytes(p.virtual_memory)}</dd>
+      <dt>threads</dt><dd>${p.num_threads ?? "—"}</dd>
+      <dt>cpu time</dt><dd>${hms(p.cpu_time || 0)}</dd>
+      <dt>core</dt><dd>${p.cpu_number ?? "—"}</dd>
+      <dt>nice</dt><dd>${p.nice ?? "—"}</dd>
+      <dt>uptime</dt><dd>${uptime(p.time)}</dd>
+      <dt>read</dt><dd>${rate(p.io_read_per_sec)} <span class="quiet">total ${bytes(p.io_read)}</span></dd>
+      <dt>write</dt><dd>${rate(p.io_write_per_sec)} <span class="quiet">total ${bytes(p.io_write)}</span></dd>
+      <dt>command</dt><dd>${esc(p.cmdline || "")}</dd>
+    </dl>
+    ${(p.threads && p.threads.length > 1) ? `
+      <h2 style="font-size:9.5px;letter-spacing:.26em;text-transform:uppercase;color:var(--ink-faint);margin:.4rem 0 .5rem">threads</h2>
+      <div class="rows">${p.threads.slice(0, 12).map(t => `
+        <div class="row"><span class="nm">${esc(t.name)} <span class="pid">${t.tid}</span></span>
+          <span class="val">${pct1(t.cpu_usage)}%</span></div>`).join("")}</div>` : ""}`;
+  d.classList.add("on");
+}
+
+/* ── network view ───────────────────────────────────────────────── */
+function renderNet() {
+  const rx = series("net_rx"), tx = series("net_tx");
+  const el = document.getElementById("p-nethist");
+  el.style.setProperty("--accent", "var(--cool)");
+  el.innerHTML = `${ticks}<h2>throughput<span class="note">peak ↓${bytes(peakOf(rx))}/s · ↑${bytes(peakOf(tx))}/s</span></h2>
+    <div class="big"><span class="n">${bytes(rx.at(-1))}</span><span class="u">↓/s</span>
+      <span class="side">${bytes(tx.at(-1))} ↑/s</span></div>
+    ${chartSlot("net-tall", { height: 132, unit: "rate", axes: "full", series: [
+        { key: "rx", label: "rx", color: "var(--cool)", fill: false },
+        { key: "tx", label: "tx", color: "var(--violet)", fill: false }],
+        data: { rx, tx } })}
+    <div class="legend"><span><i class="sw" style="background:var(--cool)"></i>rx</span>
+      <span><i class="sw" style="background:var(--violet)"></i>tx</span></div>`;
+
+  const ifs = ((SNAP.network && SNAP.network.interfaces) || []);
+  document.getElementById("p-netif").innerHTML = `${ticks}<h2>interfaces<span class="note">${ifs.length}</span></h2>
+    <table><thead><tr><th>iface</th><th class="r">rx/s</th><th class="r">tx/s</th><th class="r">total rx</th><th class="r">total tx</th></tr></thead>
+    <tbody>${ifs.map(i => `<tr><td class="nm">${esc(i.interface_name)}${i.is_up ? "" : ' <span class="pid">down</span>'}</td>
+      <td class="r">${rate(i.rx_per_sec)}</td><td class="r">${rate(i.tx_per_sec)}</td>
+      <td class="r">${bytes(i.cumulative_rx)}</td><td class="r">${bytes(i.cumulative_tx)}</td></tr>`).join("")}</tbody></table>`;
+
+  const ports = ((SNAP.ports && SNAP.ports.ports) || SNAP.ports || []);
+  const plist = Array.isArray(ports) ? ports : [];
+  document.getElementById("p-ports").innerHTML = `${ticks}<h2>listening ports<span class="note">${plist.length}</span></h2>
+    ${plist.length ? `<table><thead><tr><th class="r">port</th><th>proto</th><th>service</th><th>process</th></tr></thead>
+    <tbody>${plist.slice(0, 24).map(p => `<tr><td class="r nm">${p.port}</td><td>${esc(p.protocol || "")}</td>
+      <td>${esc(p.service || "")}</td><td class="cmd">${esc(p.process || "")}${p.pid ? ` <span class="pid">${esc(p.pid)}</span>` : ""}</td></tr>`).join("")}</tbody></table>`
+    : `<div class="quiet">no listening ports reported</div>`}`;
+
+  const conn = SNAP.connections || {};
+  document.getElementById("p-conn").innerHTML = `${ticks}<h2>connections</h2>
+    <div class="rows">${Object.entries(conn).filter(([k, v]) => typeof v === "number").map(([k, v]) => `
+      <div class="row"><span class="nm">${esc(k)}</span><span class="val">${v}</span></div>`).join("")
+      || `<div class="quiet">no connection data</div>`}</div>`;
+}
+
+/* ── storage view ───────────────────────────────────────────────── */
+function renderStorage() {
+  const dr = series("disk_r"), dw = series("disk_w");
+  const el = document.getElementById("p-diskhist");
+  el.style.setProperty("--accent", "var(--cool)");
+  el.innerHTML = `${ticks}<h2>disk throughput<span class="note">peak w ${bytes(peakOf(dw))}/s · r ${bytes(peakOf(dr))}/s</span></h2>
+    <div class="big"><span class="n">${bytes(dw.at(-1))}</span><span class="u">w/s</span>
+      <span class="side">${bytes(dr.at(-1))} r/s</span></div>
+    ${chartSlot("disk-tall", { height: 132, unit: "rate", axes: "full", series: [
+        { key: "w", label: "write", color: "var(--cool)", fill: false },
+        { key: "r", label: "read", color: "var(--violet)", fill: false }],
+        data: { w: dw, r: dr } })}
+    <div class="legend"><span><i class="sw" style="background:var(--cool)"></i>write</span>
+      <span><i class="sw" style="background:var(--violet)"></i>read</span></div>`;
+
+  document.getElementById("p-fsfull").innerHTML = fsPanel(20);
+
+  const disks = ((SNAP.diskio && SNAP.diskio.disks) || []);
+  document.getElementById("p-diskdev").innerHTML = `${ticks}<h2>devices<span class="note">${disks.length}</span></h2>
+    <table><thead><tr><th>device</th><th class="r">read/s</th><th class="r">write/s</th><th class="r">read total</th><th class="r">written</th></tr></thead>
+    <tbody>${disks.map(d => `<tr><td class="nm">${esc((d.disk_name || "").replace("/dev/", ""))}</td>
+      <td class="r">${rate(d.read_bytes_per_sec)}</td><td class="r">${rate(d.written_bytes_per_sec)}</td>
+      <td class="r">${bytes(d.read_bytes)}</td><td class="r">${bytes(d.written_bytes)}</td></tr>`).join("")}</tbody></table>`;
+
+  const smart = ((SNAP.smart && SNAP.smart.smart) || []);
+  document.getElementById("p-smart").innerHTML = `${ticks}<h2>drive health<span class="note">smart</span></h2>
+    ${smart.length ? `<table><thead><tr><th>device</th><th>model</th><th class="r">temp</th><th>health</th><th class="r">hours</th></tr></thead>
+      <tbody>${smart.map(s => `<tr><td class="nm">${esc(s.device)}</td><td class="cmd">${esc(s.model || "")}</td>
+        <td class="r" style="color:${tempSev(s.temperature)}">${s.temperature ?? "—"}°C</td>
+        <td style="color:${s.health === "PASSED" ? "var(--ok)" : "var(--crit)"}">${esc(s.health || "?")}</td>
+        <td class="r">${s.power_on_hours ?? "—"}</td></tr>`).join("")}</tbody></table>`
+      : `<div class="quiet">no SMART data (needs smartctl and permissions)</div>`}`;
+}
+
+/* ── thermals view ──────────────────────────────────────────────── */
+function renderThermal() {
+  const t = series("temp");
+  const el = document.getElementById("p-temphist");
+  const cur = t.filter(Number.isFinite).at(-1);
+  el.style.setProperty("--accent", tempSev(cur));
+  el.innerHTML = `${ticks}<h2>temperature history<span class="note">hottest sensor</span></h2>
+    <div class="big"><span class="n">${cur == null ? "—" : cur.toFixed(0)}</span><span class="u">°C</span>
+      <span class="side">peak ${Math.max(0, ...t.filter(Number.isFinite)).toFixed(0)}°C</span></div>
+    ${chartSlot("temp-tall", { height: 132, unit: "temp", fixed: 110, axes: "full",
+        series: one("v", "hottest"), data: { v: t } })}`;
+
+  const b = (SNAP.battery && SNAP.battery.battery) || null;
+  const bEl = document.getElementById("p-battery");
+  bEl.dataset.empty = b ? "0" : "1";
+  if (b) {
+    bEl.style.setProperty("--accent", b.percent >= 40 ? "var(--ok)" : b.percent >= 15 ? "var(--warn)" : "var(--crit)");
+    bEl.innerHTML = `${ticks}<h2>battery<span class="note">${esc(b.status || "")}</span></h2>
+      <div class="big"><span class="n">${b.percent ?? "—"}</span><span class="u">%</span></div>
+      ${meter(b.percent)}
+      ${b.power_draw_w != null ? `<div class="legend"><span>draw <b>${b.power_draw_w}W</b></span></div>` : ""}`;
+  }
+
+  const sens = ((SNAP.sensors && SNAP.sensors.sensors) || []);
+  document.getElementById("p-sensfull").innerHTML = `${ticks}<h2>all sensors<span class="note">${sens.length}</span></h2>
+    <div class="cores" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr))">
+      ${sens.map(s => `<div class="row stacked" style="--accent:${tempSev(s.value)}">
+        <div class="row"><span class="nm">${esc(s.label)}</span><span class="val">${(s.value ?? 0).toFixed(0)}°${esc(s.unit || "C")}</span></div>
+        ${meter(Math.min(100, s.value || 0), "thin")}</div>`).join("") || `<div class="quiet">no sensors</div>`}</div>`;
+}
+
+/* ── containers view ────────────────────────────────────────────── */
+function renderContainers() {
+  const cs = ((SNAP.containers && SNAP.containers.containers) || []);
+  document.getElementById("t-ctr").textContent = cs.length || "";
+  document.getElementById("p-ctr").innerHTML = `${ticks}<h2>containers<span class="note">${cs.length} running</span></h2>
+    ${cs.length ? `<table><thead><tr><th>name</th><th>status</th><th class="r">cpu%</th><th class="r">mem</th>
+      <th class="r">mem%</th><th class="r">rx/s</th><th class="r">tx/s</th><th>ports</th></tr></thead>
+      <tbody>${cs.map(c => `<tr>
+        <td class="nm">${esc(c.name)}</td>
+        <td style="color:${(c.status || "").includes("unhealthy") ? "var(--crit)" : "var(--ink-dim)"}">${esc(c.status || "")}</td>
+        <td class="r" style="color:${sev(c.cpu_percent)}">${pct1(c.cpu_percent)}</td>
+        <td class="r">${bytes(c.memory_usage)}${c.memory_limited ? ` <span class="pid">/${bytes(c.memory_limit)}</span>` : ""}</td>
+        <td class="r" style="color:${c.memory_limited ? sev(c.memory_percent) : "var(--ink-dim)"}">${pct1(c.memory_percent)}</td>
+        <td class="r">${rate(c.rx_per_sec)}</td><td class="r">${rate(c.tx_per_sec)}</td>
+        <td class="cmd">${esc(c.ports || "")}</td></tr>`).join("")}</tbody></table>`
+      : `<div class="quiet">no running containers (or Docker unavailable)</div>`}`;
+}
+
+/* ── events view: alert timeline ────────────────────────────────── */
+function renderAlerts() {
+  const log = ((SNAP.alerts && SNAP.alerts.log) || []);
+  document.getElementById("t-alerts").textContent = (SNAP.alerts || {}).active || "";
+  const t = (HIST && HIST.t) || [];
+  const t0 = t[0], t1 = t.at(-1);
+  let timeline = `<div class="quiet">no episodes in this window</div>`;
+  if (t0 && t1 && log.length) {
+    const span = Math.max(1, t1 - t0);
+    const bars = log.map(a => {
+      const s = Math.floor((a.started_epoch_ms || 0) / 1000);
+      const x = Math.max(0, Math.min(100, ((s - t0) / span) * 100));
+      const w = Math.max(0.6, Math.min(100 - x, ((a.duration_s || 1) / span) * 100));
+      const c = a.level === "critical" ? "var(--crit)" : "var(--warn)";
+      return `<div title="${esc(a.metric)} ${a.peak}${esc(a.unit || "")} @ ${esc(a.started_wall)}"
+        style="position:absolute;left:${x}%;width:${w}%;top:0;bottom:0;background:${c};opacity:.75"></div>`;
+    }).join("");
+    timeline = `<div style="position:relative;height:26px;background:#12161a;border:1px solid var(--rule)">${bars}</div>
+      <div class="axis"><span>${clock(t0)}</span><span>alert episodes</span><span>${clock(t1)}</span></div>`;
+  }
+  document.getElementById("p-timeline").innerHTML = `${ticks}<h2>event timeline<span class="note">${log.length} episodes</span></h2>${timeline}
+    ${chartSlot("alertcount", { unit: "number", axes: "compact",
+        series: one("v", "active"), data: { v: series("alerts") } })}`;
+  document.getElementById("p-alertlog").innerHTML = alertPanel(20);
+
+  const an = Object.entries(SNAP.anomaly || {});
+  document.getElementById("p-anomaly").innerHTML = `${ticks}<h2>learned baseline<span class="note">${an.length} unusual</span></h2>
+    ${an.length ? `<div class="rows">${an.map(([k, v]) => `
+      <div class="row"><span class="nm">${esc(k)}</span>
+        <span class="val" style="color:var(--cool)">${v.value?.toFixed?.(1) ?? v.value} <span class="dim">vs mean ${v.mean} · ${v.z}σ</span></span></div>`).join("")}</div>`
+      : `<div class="quiet">every metric is inside this machine's learned normal range</div>`}`;
+}
+
+/* ── explore: overlay any two series over the range ─────────────── */
+const EXPLORE = ["cpu", "mem", "swap", "load1", "iowait", "net_rx", "net_tx", "disk_r", "disk_w", "gpu", "gpu_mem", "temp", "procs"];
+let EX_A = localStorage.getItem("ferrisight.exA") || "cpu";
+let EX_B = localStorage.getItem("ferrisight.exB") || "mem";
+function renderExplore() {
+  const a = series(EX_A), b = series(EX_B);
+  const pctish = n => ["cpu", "mem", "swap", "iowait", "gpu", "gpu_mem"].includes(n);
+  const el = document.getElementById("p-explore");
+  el.style.setProperty("--accent", "var(--ok)");
+  const fmt = n => pctish(n) ? v => pct1(v) + "%" : (["net_rx", "net_tx", "disk_r", "disk_w"].includes(n) ? v => bytes(v) + "/s" : v => pct1(v));
+  el.innerHTML = `${ticks}<h2>explore<span class="note">overlay two series over the selected range</span></h2>
+    <div class="tools">
+      <select id="ex-a">${EXPLORE.map(s => `<option ${s === EX_A ? "selected" : ""}>${s}</option>`).join("")}</select>
+      <span class="hint" style="color:var(--ok)">■ ${esc(EX_A)} — now ${fmt(EX_A)(a.at(-1))}</span>
+      <select id="ex-b">${EXPLORE.map(s => `<option ${s === EX_B ? "selected" : ""}>${s}</option>`).join("")}</select>
+      <span class="hint" style="color:var(--violet)">■ ${esc(EX_B)} — now ${fmt(EX_B)(b.at(-1))}</span>
+      <span class="sp"></span>
+      <span class="hint">each series scaled to its own peak</span>
+    </div>
+    ${chartSlot("explore", { height: 132, axes: "full",
+        unit: pctish(EX_A) && (!EX_B || pctish(EX_B)) ? "percent" : "number",
+        fixed: pctish(EX_A) && (!EX_B || pctish(EX_B)) ? 100 : null, series: [
+        { key: "a", label: EX_A, color: "var(--cool)", fill: false },
+        { key: "b", label: EX_B || "—", color: "var(--violet)", fill: false }],
+        data: { a, b } })}
+    <div class="legend" style="margin-top:.6rem">
+      <span>${esc(EX_A)} peak <b>${fmt(EX_A)(Math.max(0, ...a.filter(Number.isFinite)))}</b></span>
+      <span>${esc(EX_B)} peak <b>${fmt(EX_B)(Math.max(0, ...b.filter(Number.isFinite)))}</b></span>
+      <span>samples <b>${HIST ? HIST.samples : 0}</b></span>
+    </div>`;
+}
+
+/* ── masthead + footer ──────────────────────────────────────────── */
+function verdict() {
+  const checks = [["cpu", at("cpu", "total")], ["mem", at("mem", "percent")], ["swap", at("memswap", "percent")]];
+  let worst = 0, who = "";
+  for (const [name, v] of checks) {
+    if (v == null) continue;
+    const lv = v >= 90 ? 3 : v >= 70 ? 2 : v >= 50 ? 1 : 0;
+    if (lv > worst) { worst = lv; who = name; }
+  }
+  const io = at("cpu", "iowait");
+  if (io != null) { const lv = io >= 25 ? 3 : io >= 10 ? 2 : io >= 5 ? 1 : 0; if (lv > worst) { worst = lv; who = "iowait"; } }
+  const cores = at("load", "cpucore") || 1, l1 = at("load", "min1");
+  if (l1 != null) { const p = l1 / cores * 100, lv = p >= 90 ? 3 : p >= 70 ? 2 : p >= 50 ? 1 : 0; if (lv > worst) { worst = lv; who = "load"; } }
+  if (worst >= 3) return { word: `critical · ${who}`, color: "var(--crit)", level: 2 };
+  if (worst >= 2) return { word: `strained · ${who}`, color: "var(--warn)", level: 1 };
+  if (Object.keys(SNAP.anomaly || {}).length) return { word: "unusual", color: "var(--warn)", level: 1 };
+  if (worst >= 1) return { word: `busy · ${who}`, color: "var(--ok)", level: 0 };
+  return { word: "healthy", color: "var(--ok)", level: 0 };
+}
+
+function renderChrome() {
+  const sys = SNAP.system || {}, pc = SNAP.processcount || {};
+  const v = verdict();
+  const badge = document.getElementById("m-badge");
+  badge.style.setProperty("--accent", v.color);
+  badge.querySelector(".lamp").classList.toggle("pulse", v.level >= 2);
+  document.getElementById("m-verdict").textContent = v.word;
+  document.getElementById("m-host").textContent = sys.hostname || "—";
+  document.getElementById("m-os").innerHTML =
+    `<b>${esc(sys.os_distro || sys.os_name || "")} ${esc(sys.os_version || "")}</b> · ${esc(sys.kernel_name || "")} ${esc(sys.kernel_version || "")}` +
+    (sys.cpu_brand ? ` · <b>${esc(sys.cpu_brand)}</b>` : "") +
+    (SNAP.ip && SNAP.ip.address ? ` · ${esc(SNAP.ip.address)}` : "");
+  document.getElementById("m-uptime").textContent = uptime((SNAP.uptime || {}).seconds);
+  document.getElementById("m-tasks").textContent = pc.total != null ? `${pc.total} · ${pc.running || 0} run` : "—";
+  document.getElementById("m-time").textContent = new Date().toLocaleTimeString([], { hour12: false });
+  document.title = `${sys.hostname || "ferrisight"} · ${v.word}`;
+
+  const hub = resolveHub();
+  const fleetFact = document.getElementById("m-fleet");
+  if (hub) {
+    fleetFact.hidden = false;
+    const a = fleetFact.querySelector("a");
+    // Same host: carry our token so the roster loads. A hub on another
+    // origin has its own secret — handing ours over would leak it.
+    a.href = hub.startsWith("/") ? withToken(hub) : hub;
+    a.textContent = CAPS.fleet ? "roster →" : `roster at ${new URL(hub, location.origin).host} →`;
+  } else {
+    fleetFact.hidden = true;
+  }
+
+  const t = SNAP._timings || {};
+  const slow = Object.entries(t).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, x]) => `${k} ${(x / 1000).toFixed(1)}ms`).join(" · ");
+  const total = Object.values(t).reduce((n, x) => n + x, 0);
+  document.getElementById("f-timings").textContent = total ? `collection ${(total / 1000).toFixed(1)}ms — ${slow}` : "";
+  document.getElementById("f-hist").textContent = HIST ? `history ${HIST.samples} samples @ ${HIST.step}s` : "";
+  document.getElementById("f-state").innerHTML = UI.paused ? `<span class="paused-tag">paused</span>` : "";
+}
+
+const RENDER = {
+  overview: renderOverview, cpu: renderCpu, proc: renderProc, net: renderNet,
+  storage: renderStorage, thermal: renderThermal, containers: renderContainers,
+  alerts: renderAlerts, explore: renderExplore,
+};
+
+function renderView() {
+  renderChrome();
+  (RENDER[UI.view] || renderOverview)();
+  // Adopt the charts this view just reserved. Every view re-renders on the
+  // poll, so this runs constantly — it is a re-parent, not a rebuild.
+  mountCharts();
+  // Panels with no data on this host disappear rather than showing "—".
+  document.querySelectorAll('.panel[data-empty="1"]').forEach(el => { el.style.display = "none"; });
+  document.querySelectorAll('.panel[data-empty="0"]').forEach(el => { el.style.display = ""; });
+}
+
+function showView(name, push = true) {
+  UI.view = name; saveUI();
+  // Deep-linkable: /#cpu, /#proc … so a view can be bookmarked or shared.
+  if (push && location.hash.slice(1) !== name) history.replaceState(null, "", `#${name}`);
+  document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", b.dataset.view === name));
+  document.querySelectorAll(".view").forEach(v => v.classList.toggle("on", v.id === `v-${name}`));
+  renderView();
+}
+
+/* ═══ data ════════════════════════════════════════════════════════ */
+async function poll() {
+  const mast = document.getElementById("masthead");
+  try {
+    const needCores = UI.view === "cpu";
+    const [snap, hist] = await Promise.all([
+      apiFetch("/api/4/all").then(json),
+      apiFetch(`/api/4/history?range=${UI.range}&points=400${needCores ? "&cores=1" : ""}`)
+        .then(r => r.json()).catch(() => null),
+    ]);
+    SNAP = snap; if (hist) HIST = hist;
+    renderView();
+    document.getElementById("f-err").textContent = "";
+    mast.classList.remove("sweep"); void mast.offsetWidth; mast.classList.add("sweep");
+  } catch (e) {
+    document.getElementById("f-err").textContent = trouble(e);
+  }
+}
+
+/* ═══ interaction ═════════════════════════════════════════════════ */
+/* Drag-zoom is global — one window across every chart — so the notice and
+   the way out of it belong to the page chrome, not to a chart. */
+if (window.FSChart) {
+  FSChart.onZoom(range => {
+    const el = document.getElementById("zoomtag");
+    if (!el) return;
+    el.classList.toggle("on", !!range);
+    if (range) {
+      const span = Math.max(1, Math.round(range[1] - range[0]));
+      el.querySelector("span").textContent =
+        `zoomed ${span >= 60 ? Math.round(span / 60) + "m" : span + "s"}`;
+    }
+  });
+}
+
+document.addEventListener("click", ev => {
+  if (ev.target.id === "unzoom") FSChart.resetZoom();
+});
+
+document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => showView(b.dataset.view)));
+document.querySelectorAll(".rbtn").forEach(b => b.addEventListener("click", () => {
+  FSChart.resetZoom();   // a new range answers a different question
+  UI.range = +b.dataset.range; saveUI();
+  document.querySelectorAll(".rbtn").forEach(x => x.classList.toggle("on", x === b));
+  poll();
+}));
+document.querySelectorAll(".rbtn").forEach(b => b.classList.toggle("on", +b.dataset.range === UI.range));
+
+/* delegated: header sort, row drill-in, filter box, explore selects */
+document.addEventListener("click", ev => {
+  const th = ev.target.closest("th[data-sort]");
+  if (th) {
+    const k = th.dataset.sort;
+    if (UI.sort === k) UI.desc = !UI.desc; else { UI.sort = k; UI.desc = true; }
+    saveUI(); renderView(); return;
+  }
+  const tr = ev.target.closest("tr[data-pid]");
+  if (tr) { openDrawer(tr.dataset.pid); return; }
+});
+document.addEventListener("input", ev => {
+  if (ev.target.id === "pfilter") {
+    UI.filter = ev.target.value; saveUI();
+    const pos = ev.target.selectionStart;
+    renderView();
+    const box = document.getElementById("pfilter");
+    if (box) { box.focus(); box.setSelectionRange(pos, pos); }
+  }
+});
+document.addEventListener("change", ev => {
+  if (ev.target.id === "ex-a") { EX_A = ev.target.value; localStorage.setItem("ferrisight.exA", EX_A); renderView(); }
+  if (ev.target.id === "ex-b") { EX_B = ev.target.value; localStorage.setItem("ferrisight.exB", EX_B); renderView(); }
+});
+document.getElementById("drawer-x").addEventListener("click", () => {
+  document.getElementById("drawer").classList.remove("on"); SELPID = null; renderView();
+});
+
+const VIEW_ORDER = ["overview", "cpu", "proc", "net", "storage", "thermal", "containers", "alerts", "explore"];
+document.addEventListener("keydown", ev => {
+  if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  const help = document.getElementById("help");
+  const k = ev.key;
+  const typing = ev.target.tagName === "INPUT" || ev.target.tagName === "SELECT";
+
+  if (k === "Escape") {
+    help.classList.remove("on");
+    document.getElementById("drawer").classList.remove("on");
+    if (typing) ev.target.blur();
+    return;
+  }
+  if (typing) return;
+
+  if (k === "?") { help.classList.toggle("on"); ev.preventDefault(); return; }
+  if (k === "/") {
+    showView("proc");
+    setTimeout(() => document.getElementById("pfilter")?.focus(), 30);
+    ev.preventDefault(); return;
+  }
+  if (k === " ") { UI.paused = !UI.paused; saveUI(); renderChrome(); ev.preventDefault(); return; }
+  if (k === "r") { poll(); return; }
+  if (k === "F") {
+    const hub = resolveHub();
+    if (hub) location.href = hub.startsWith("/") ? withToken(hub) : hub;
+    else {
+      document.getElementById("f-err").textContent =
+        "no fleet hub — start one with --server --fleet host-a,host-b";
+      setTimeout(() => { document.getElementById("f-err").textContent = ""; }, 4000);
+    }
+    return;
+  }
+  if (k === "Tab") {
+    const i = VIEW_ORDER.indexOf(UI.view);
+    showView(VIEW_ORDER[(i + 1) % VIEW_ORDER.length]); ev.preventDefault(); return;
+  }
+  if (k >= "1" && k <= "9") { showView(VIEW_ORDER[+k - 1] || "overview"); return; }
+  if (k === "[" || k === "]") {
+    const opts = [...document.querySelectorAll(".rbtn")].map(b => +b.dataset.range);
+    const i = opts.indexOf(UI.range);
+    const next = opts[Math.max(0, Math.min(opts.length - 1, i + (k === "]" ? 1 : -1)))];
+    if (next !== UI.range) {
+      UI.range = next; saveUI();
+      document.querySelectorAll(".rbtn").forEach(x => x.classList.toggle("on", +x.dataset.range === next));
+      poll();
+    }
+    return;
+  }
+  // TUI sort keys
+  const SORTK = { c: "cpu_percent", m: "memory_percent", i: "io_read_per_sec", t: "cpu_time", p: "cmd_basename" };
+  if (SORTK[k]) { UI.sort = SORTK[k]; UI.desc = k !== "p"; saveUI(); showView("proc"); return; }
+});
+document.getElementById("help").addEventListener("click", e => {
+  if (e.target.id === "help") e.currentTarget.classList.remove("on");
+});
+
+window.addEventListener("hashchange", () => {
+  const h = location.hash.slice(1);
+  if (VIEW_ORDER.includes(h) && h !== UI.view) showView(h, false);
+});
+const initial = VIEW_ORDER.includes(location.hash.slice(1)) ? location.hash.slice(1) : UI.view;
+showView(initial);
+apiFetch("/api/4/config")
+  .then(r => r.json())
+  .then(cfg => { CAPS.fleet = cfg.fleet === true; renderChrome(); })
+  .catch(() => { /* older server: no capability flags */ });
+poll();
+setInterval(() => { if (!UI.paused) poll(); }, 2000);
+</script>
+</body>
+</html>
